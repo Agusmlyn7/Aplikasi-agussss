@@ -739,7 +739,7 @@ This ultra realistic, raw shot is taken by iphone and unedited, utilizing the go
             IMAGE_GEN: 'gemini-3.1-flash-image'
         };
 
-        const apiKey = ""; // Canvas provides API key automatically at runtime
+        let apiKey = (function () { try { return (localStorage.getItem('gemini_api_key') || '').trim(); } catch (_) { return ''; } })();
 
         // Initialize Lucide Icons safely
         function refreshIcons() {
@@ -2919,6 +2919,45 @@ Keep the existing structure ("Subject:", "Aspect Ratio:", and descriptive paragr
             renderLibrary();
             showToast('Item dihapus dari Library', 'info');
         }
+    </script>
+
+    <!-- Pengaturan API Key -->
+    <button id="apikey-fab" type="button" aria-label="Pengaturan API Key"
+        style="position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:60;width:46px;height:46px;border-radius:9999px;background:#5b5bf6;color:#fff;border:0;box-shadow:0 0 24px -4px rgba(91,91,246,.6);display:flex;align-items:center;justify-content:center">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+    </button>
+    <div id="apikey-modal" style="display:none;position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.75);align-items:center;justify-content:center;padding:16px">
+        <div style="width:100%;max-width:420px;background:#111115;border:1px solid #1f1f27;border-radius:20px;padding:20px">
+            <div style="font-weight:800;font-size:16px;margin-bottom:6px">Gemini API Key</div>
+            <div style="font-size:12px;color:#a1a1aa;line-height:1.5;margin-bottom:12px">
+                Dapatkan key gratis di <b>aistudio.google.com/apikey</b>. Key hanya disimpan di HP ini dan dikirim langsung ke Google.
+                Model gambar biasanya butuh akun dengan billing aktif.
+            </div>
+            <input id="apikey-input" type="password" autocomplete="off" placeholder="AIza..."
+                style="width:100%;padding:12px;border-radius:12px;background:#09090b;border:1px solid #27272a;color:#f4f4f5;font-family:'JetBrains Mono',monospace;font-size:13px;outline:none">
+            <div style="display:flex;gap:8px;margin-top:14px">
+                <button id="apikey-cancel" type="button" style="flex:1;padding:12px;border-radius:12px;background:#18181b;border:1px solid #27272a;color:#d4d4d8;font-weight:700">Tutup</button>
+                <button id="apikey-save" type="button" style="flex:1;padding:12px;border-radius:12px;background:#5b5bf6;border:0;color:#fff;font-weight:700">Simpan</button>
+            </div>
+        </div>
+    </div>
+    <script>
+    (function () {
+        var modal = document.getElementById('apikey-modal');
+        var input = document.getElementById('apikey-input');
+        function open() { input.value = apiKey || ''; modal.style.display = 'flex'; }
+        function close() { modal.style.display = 'none'; }
+        document.getElementById('apikey-fab').onclick = open;
+        document.getElementById('apikey-cancel').onclick = close;
+        document.getElementById('apikey-save').onclick = function () {
+            var v = input.value.trim();
+            try { localStorage.setItem('gemini_api_key', v); } catch (_) {}
+            apiKey = v;
+            close();
+            if (typeof showToast === 'function') showToast(v ? 'API key tersimpan' : 'API key dihapus', 'success');
+        };
+        if (!apiKey) setTimeout(open, 600);
+    })();
     </script>
 </body>
 </html>
