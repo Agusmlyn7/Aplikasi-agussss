@@ -1,0 +1,10 @@
+{
+  "appId": "com.visionengine.promptgenerator",
+  "appName": "Prompt Generator",
+  "webDir": "www",
+  "backgroundColor": "#09090b",
+  "android": {
+    "adjustMarginsForEdgeToEdge": "force",
+    "allowMixedContent": false
+  }
+}

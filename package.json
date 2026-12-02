@@ -1,0 +1,22 @@
+{
+  "name": "vision-engine-prompt-generator",
+  "version": "1.0.0",
+  "scripts": {
+    "build:web": "node scripts/build-web.js",
+    "sync": "npm run build:web && cap sync android"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
+    "tailwindcss": "^3.4.19"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/share": "^7.0.4",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "lucide": "^1.86.0"
+  },
+  "private": true
+}

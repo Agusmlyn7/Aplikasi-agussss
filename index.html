@@ -1,0 +1,2924 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Ultimate Prompt Generator — Vision Engine IO</title>
+    <script src="./vendor/lucide.min.js"></script>
+    <link rel="stylesheet" href="./vendor/app.css">
+    <style>
+        body {
+            background-color: #09090b;
+            color: #f4f4f5;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .glass-card {
+            background: rgba(17, 17, 21, 0.94);
+            border: 1px solid #1f1f27;
+        }
+        .glow-indigo {
+            box-shadow: 0 0 24px -4px rgba(91, 91, 246, 0.45);
+        }
+        @keyframes pulseGlow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.45; }
+        }
+        .loading-pulse {
+            animation: pulseGlow 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        /* Custom subtle scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #09090b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #27272a;
+            border-radius: 9999px;
+        }
+    </style>
+
+    <script>
+    // Jembatan Capacitor: WebView Android tidak punya Web Share API untuk file,
+    // jadi diganti dengan plugin Filesystem + Share saat berjalan sebagai app native.
+    (function () {
+        var C = window.Capacitor;
+        if (!C || !C.isNativePlatform || !C.isNativePlatform()) return;
+        var P = C.Plugins || {};
+        function blobToBase64(blob) {
+            return new Promise(function (res, rej) {
+                var r = new FileReader();
+                r.onload = function () { res(String(r.result).split(',')[1]); };
+                r.onerror = function () { rej(r.error); };
+                r.readAsDataURL(blob);
+            });
+        }
+        navigator.canShare = function () { return true; };
+        navigator.share = async function (data) {
+            data = data || {};
+            var uris = [];
+            if (data.files && data.files.length) {
+                for (var i = 0; i < data.files.length; i++) {
+                    var f = data.files[i];
+                    var w = await P.Filesystem.writeFile({
+                        path: Date.now() + '_' + i + '_' + (f.name || 'file.png'),
+                        data: await blobToBase64(f),
+                        directory: 'CACHE'
+                    });
+                    uris.push(w.uri);
+                }
+            }
+            var opts = { title: data.title || 'Vision Engine IO', dialogTitle: 'Bagikan / Simpan' };
+            if (data.text) opts.text = data.text;
+            if (data.url) opts.url = data.url;
+            if (uris.length) opts.files = uris;
+            try {
+                await P.Share.share(opts);
+            } catch (e) {
+                if (/cancel/i.test(String(e && e.message))) {
+                    var err = new Error('cancel'); err.name = 'AbortError'; throw err;
+                }
+                throw e;
+            }
+        };
+    })();
+    </script>
+</head>
+<body class="min-h-screen font-sans antialiased selection:bg-indigo-500/30 selection:text-indigo-200 pb-16">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-[92vw]"></div>
+
+    <!-- Main Container -->
+    <div class="max-w-xl mx-auto px-4 pt-6 sm:pt-10 space-y-5">
+
+        <!-- Header -->
+        <header class="space-y-3">
+            <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-950/50 border border-indigo-500/30">
+                <span class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></span>
+                <span class="text-[11px] font-bold tracking-widest uppercase text-indigo-300">VISION ENGINE IO</span>
+            </div>
+            <div>
+                <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
+                    Ultimate Prompt<br>Generator
+                </h1>
+                <p class="text-sm text-zinc-400 mt-1.5">
+                    Dual-engine intelligent prompt architecture.
+                </p>
+            </div>
+        </header>
+
+        <!-- Library Bar Button -->
+        <button type="button" onclick="toggleLibraryModal()" class="w-full py-3.5 px-4 rounded-2xl glass-card hover:border-zinc-700 transition-all flex items-center justify-center gap-2.5 text-xs font-bold tracking-widest uppercase text-zinc-200 active:scale-[0.99]">
+            <i data-lucide="history" class="w-4 h-4 text-zinc-400"></i>
+            <span>LIBRARY</span>
+            <span id="library-count" class="ml-1 px-2 py-0.5 text-[10px] rounded-full bg-zinc-800 text-zinc-300">0</span>
+        </button>
+
+        <!-- Reference Engine Card -->
+        <section class="glass-card rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-zinc-300">
+                    <i data-lucide="camera" class="w-4 h-4 text-indigo-400"></i>
+                    <span>REFERENCE ENGINE</span>
+                </div>
+                <button type="button" id="clear-image-btn" onclick="clearImage()" class="hidden text-xs text-rose-400 hover:text-rose-300 font-medium flex items-center gap-1">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus
+                </button>
+            </div>
+
+            <!-- Image Upload Dropzone -->
+            <div id="drop-zone" onclick="document.getElementById('image-input').click()" class="relative group cursor-pointer rounded-xl border-2 border-dashed border-zinc-800 hover:border-indigo-500/60 bg-zinc-950/60 transition-all overflow-hidden min-h-[210px] flex flex-col items-center justify-center p-4 text-center">
+                <input type="file" id="image-input" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+
+                <!-- Empty State -->
+                <div id="upload-placeholder" class="space-y-3 py-6">
+                    <div class="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto group-hover:scale-105 group-hover:border-indigo-500/40 transition-all">
+                        <i data-lucide="image-plus" class="w-6 h-6 text-indigo-400"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm font-semibold text-zinc-200">Upload Foto Referensi</p>
+                        <p class="text-xs text-zinc-500 mt-1">Klik atau seret gambar ke sini (JPG, PNG, WEBP)</p>
+                    </div>
+                </div>
+
+                <!-- Image Preview -->
+                <img id="image-preview" src="" alt="Reference Preview" class="hidden w-full max-h-[340px] object-contain rounded-lg">
+                <div id="change-image-overlay" class="hidden absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                    <span class="px-3.5 py-2 rounded-xl bg-zinc-900/90 border border-zinc-700 text-xs font-semibold text-white flex items-center gap-2">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Ganti Foto
+                    </span>
+                </div>
+            </div>
+
+            <!-- AI Extractors -->
+            <div class="space-y-2.5 pt-1">
+                <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-zinc-400">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5 text-cyan-400"></i>
+                    <span>AI EXTRACTORS</span>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2.5">
+                    <!-- Outfit Extractor -->
+                    <button type="button" onclick="extractAttribute('OUTFIT')" id="btn-extract-outfit" class="flex flex-col items-center justify-center gap-2 py-3.5 px-2 rounded-xl bg-[#1d1326] hover:bg-[#271933] border border-purple-500/25 hover:border-purple-500/50 transition-all active:scale-95 group">
+                        <i data-lucide="scissors" class="w-4 h-4 text-purple-400 group-hover:scale-110 transition-transform"></i>
+                        <span class="text-[10px] font-bold tracking-wider uppercase text-purple-300">Outfit</span>
+                    </button>
+
+                    <!-- Background Extractor -->
+                    <button type="button" onclick="extractAttribute('BACKGROUND')" id="btn-extract-bg" class="flex flex-col items-center justify-center gap-2 py-3.5 px-2 rounded-xl bg-[#0e2024] hover:bg-[#132c32] border border-cyan-500/25 hover:border-cyan-500/50 transition-all active:scale-95 group">
+                        <i data-lucide="image" class="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform"></i>
+                        <span class="text-[10px] font-bold tracking-wider uppercase text-cyan-300">Background</span>
+                    </button>
+
+                    <!-- Design Extractor -->
+                    <button type="button" onclick="extractAttribute('DESIGN')" id="btn-extract-design" class="flex flex-col items-center justify-center gap-2 py-3.5 px-2 rounded-xl bg-[#211a0e] hover:bg-[#2e2412] border border-amber-500/25 hover:border-amber-500/50 transition-all active:scale-95 group">
+                        <i data-lucide="pen-tool" class="w-4 h-4 text-amber-400 group-hover:scale-110 transition-transform"></i>
+                        <span class="text-[10px] font-bold tracking-wider uppercase text-amber-300">Design</span>
+                    </button>
+                </div>
+
+                <!-- Active Visual Attachment Badges -->
+                <div id="active-visual-badges" class="hidden flex flex-wrap items-center gap-2 pt-0.5">
+                    <span id="badge-bg-active" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-950/70 border border-cyan-500/40 text-[10px] font-bold tracking-wider uppercase text-cyan-200">
+                        <i data-lucide="image" class="w-3 h-3 text-cyan-400"></i>
+                        <span>Background terpasang</span>
+                        <button type="button" onclick="detachActiveVisual('BACKGROUND')" title="Lepas Background" class="ml-0.5 p-0.5 rounded hover:bg-cyan-500/20 text-cyan-300">
+                            <i data-lucide="x" class="w-3 h-3"></i>
+                        </button>
+                    </span>
+                    <span id="badge-outfit-active" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/70 border border-purple-500/40 text-[10px] font-bold tracking-wider uppercase text-purple-200">
+                        <i data-lucide="shirt" class="w-3 h-3 text-purple-400"></i>
+                        <span>Outfit terpasang</span>
+                        <button type="button" onclick="detachActiveVisual('OUTFIT')" title="Lepas Outfit" class="ml-0.5 p-0.5 rounded hover:bg-purple-500/20 text-purple-300">
+                            <i data-lucide="x" class="w-3 h-3"></i>
+                        </button>
+                    </span>
+                </div>
+
+                <!-- Extractor Visual Image Card (Appears for BACKGROUND & OUTFIT) -->
+                <div id="extractor-image-box" class="hidden rounded-xl bg-zinc-950 border border-zinc-800 p-3 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <span id="extractor-img-badge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300">EXTRACTED VISUAL</span>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button type="button" id="extractor-img-use-btn" onclick="useExtractedImageForGeneration()" class="hidden px-2.5 py-1 rounded-lg bg-indigoGlow hover:bg-indigoHover text-white text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 transition-all active:scale-95">
+                                <i data-lucide="check-circle-2" class="w-3 h-3"></i>
+                                <span id="extractor-img-use-label">Pakai sebagai Background</span>
+                            </button>
+                            <button type="button" id="extractor-img-download-btn" onclick="downloadExtractedImage()" class="hidden px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 transition-all active:scale-95">
+                                <i data-lucide="download" class="w-3 h-3"></i> Download
+                            </button>
+                            <button type="button" id="extractor-img-share-btn" onclick="shareOrSaveImage(state.extractedVisual?.dataUrl, 'extracted-visual.png')" class="hidden px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 transition-all active:scale-95">
+                                <i data-lucide="share-2" class="w-3 h-3"></i> Bagikan/Simpan
+                            </button>
+                            <button type="button" onclick="closeExtractorImageBox()" class="p-1 text-zinc-500 hover:text-zinc-300">
+                                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Loading Skeleton -->
+                    <div id="extractor-img-skeleton" class="hidden rounded-lg bg-zinc-900/90 border border-zinc-800 p-6 flex flex-col items-center justify-center text-center space-y-2 loading-pulse min-h-[160px]">
+                        <i data-lucide="loader-2" class="w-5 h-5 text-cyan-400 animate-spin"></i>
+                        <p id="extractor-img-loading-text" class="text-[11px] font-medium text-zinc-400">Membuat gambar visual terisolasi...</p>
+                    </div>
+
+                    <!-- Extracted Visual Preview -->
+                    <div id="extractor-img-preview-wrap" class="hidden rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800">
+                        <img id="extractor-img-preview" src="" alt="Extracted Visual" class="w-full max-h-[260px] object-contain mx-auto block">
+                    </div>
+                </div>
+
+                <!-- Extractor Text Output Box -->
+                <div id="extractor-result-box" class="hidden rounded-xl bg-zinc-950 border border-zinc-800 p-3 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span id="extractor-badge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">EXTRACTED</span>
+                        <button type="button" onclick="copyExtractedText()" class="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1">
+                            <i data-lucide="copy" class="w-3 h-3"></i> Salin
+                        </button>
+                    </div>
+                    <p id="extractor-text" class="text-xs font-mono text-zinc-300 leading-relaxed"></p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Configuration & Architecture Controls Card -->
+        <section class="glass-card rounded-2xl p-4 sm:p-5 space-y-5 shadow-xl">
+
+            <!-- Engine Mode Selection -->
+            <div class="space-y-2.5">
+                <button type="button" id="mode-iphone" onclick="setEngineMode('IPHONE LOOK')" class="w-full py-3.5 px-4 rounded-xl bg-indigoGlow text-white font-bold text-xs tracking-widest uppercase flex items-center justify-center gap-2 glow-indigo transition-all">
+                    <i data-lucide="smartphone" class="w-4 h-4"></i>
+                    <span>IPHONE LOOK</span>
+                </button>
+                <button type="button" id="mode-general" onclick="setEngineMode('GENERAL IMG2PROMPT')" class="w-full py-3.5 px-4 rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-borderDark text-zinc-400 font-bold text-xs tracking-widest uppercase flex items-center justify-center gap-2 transition-all">
+                    <i data-lucide="cpu" class="w-4 h-4"></i>
+                    <span>GENERAL IMG2PROMPT</span>
+                </button>
+            </div>
+
+            <!-- Outfit Synthesis -->
+            <div class="space-y-2.5">
+                <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-zinc-400">
+                    <i data-lucide="shirt" class="w-4 h-4 text-purple-400"></i>
+                    <span>OUTFIT SYNTHESIS</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-zinc-950 border border-borderDark">
+                    <button type="button" id="outfit-blank" onclick="setOutfitSynthesis('Blank')" class="py-2.5 rounded-lg text-xs font-semibold text-zinc-500 hover:text-zinc-300 transition-all">
+                        Blank
+                    </button>
+                    <button type="button" id="outfit-keep" onclick="setOutfitSynthesis('Keep Look')" class="py-2.5 rounded-lg text-xs font-semibold bg-zinc-800/90 text-white shadow transition-all">
+                        Keep Look
+                    </button>
+                </div>
+            </div>
+
+            <!-- Aspect Ratio -->
+            <div class="space-y-2.5">
+                <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-zinc-400">
+                    <i data-lucide="frame" class="w-4 h-4 text-amber-400"></i>
+                    <span>ASPECT RATIO</span>
+                </div>
+                <div class="grid grid-cols-4 gap-2 p-1.5 rounded-xl bg-zinc-950 border border-borderDark">
+                    <button type="button" onclick="setAspectRatio('1:1')" data-ratio="1:1" class="ratio-btn py-2.5 rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-300 flex items-center justify-center gap-1.5 transition-all">
+                        <span class="w-3 h-3 border border-current rounded-[2px]"></span> 1:1
+                    </button>
+                    <button type="button" onclick="setAspectRatio('9:16')" data-ratio="9:16" class="ratio-btn py-2.5 rounded-lg text-xs font-semibold bg-zinc-800/90 text-white border border-zinc-700/80 flex items-center justify-center gap-1.5 shadow transition-all">
+                        <span class="w-2.5 h-3.5 border border-current rounded-[2px]"></span> 9:16
+                    </button>
+                    <button type="button" onclick="setAspectRatio('16:9')" data-ratio="16:9" class="ratio-btn py-2.5 rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-300 flex items-center justify-center gap-1.5 transition-all">
+                        <span class="w-3.5 h-2.5 border border-current rounded-[2px]"></span> 16:9
+                    </button>
+                    <button type="button" onclick="setAspectRatio('2:3')" data-ratio="2:3" class="ratio-btn py-2.5 rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-300 flex items-center justify-center gap-1.5 transition-all">
+                        <span class="w-2.5 h-3 border border-current rounded-[2px]"></span> 2:3
+                    </button>
+                </div>
+            </div>
+
+            <!-- Location Vector -->
+            <div class="space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-zinc-400">
+                        <i data-lucide="map-pin" class="w-4 h-4 text-indigo-400"></i>
+                        <span>LOCATION VECTOR</span>
+                    </div>
+                    <button type="button" id="auto-detect-btn" onclick="autoDetectLocation()" class="px-3 py-1.5 rounded-lg bg-indigo-950/60 hover:bg-indigo-900/60 border border-indigo-500/30 text-[10px] font-bold tracking-wider uppercase text-indigo-300 flex items-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+                        <span>AUTO-DETECT</span>
+                    </button>
+                </div>
+                <input type="text" id="location-input" placeholder="e.g. Cyberpunk Alley, Tokyo..." class="w-full px-4 py-3 rounded-xl bg-zinc-950 border border-borderDark focus:border-indigo-500 focus:outline-none text-sm text-zinc-200 placeholder-zinc-600 transition-colors">
+            </div>
+
+            <!-- Add More Context -->
+            <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-zinc-400">
+                        <i data-lucide="align-left" class="w-4 h-4 text-emerald-400"></i>
+                        <span>ADD MORE CONTEXT</span>
+                    </div>
+                    <button type="button" id="btn-auto-fill-context" onclick="autoFillContext()" class="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/30 text-[10px] font-bold tracking-wider uppercase text-emerald-300 flex items-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="sparkles" class="w-3 h-3"></i> Auto-Fill
+                    </button>
+                </div>
+
+                <!-- Preset Tema Sekali Tap -->
+                <div class="flex flex-wrap gap-1.5">
+                    <button type="button" onclick="applyContextPreset('Studio Prewedding')" class="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-borderDark hover:border-indigo-500/40 text-[10px] font-semibold text-zinc-300 transition-all active:scale-95">
+                        Studio Prewedding
+                    </button>
+                    <button type="button" onclick="applyContextPreset('Outdoor Golden Hour')" class="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-borderDark hover:border-amber-500/40 text-[10px] font-semibold text-zinc-300 transition-all active:scale-95">
+                        Outdoor Golden Hour
+                    </button>
+                    <button type="button" onclick="applyContextPreset('Cafe Candid')" class="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-borderDark hover:border-cyan-500/40 text-[10px] font-semibold text-zinc-300 transition-all active:scale-95">
+                        Cafe Candid
+                    </button>
+                    <button type="button" onclick="applyContextPreset('Street Film')" class="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-borderDark hover:border-purple-500/40 text-[10px] font-semibold text-zinc-300 transition-all active:scale-95">
+                        Street Film
+                    </button>
+                </div>
+
+                <!-- Inline Replace / Append Choice Prompt -->
+                <div id="autofill-choice-bar" class="hidden rounded-xl bg-zinc-950 border border-emerald-500/30 p-2.5 flex items-center justify-between gap-2 flex-wrap">
+                    <span class="text-[11px] text-zinc-300">Context sudah terisi. Pilih aksi:</span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="confirmAutoFillChoice('replace')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold uppercase tracking-wider">Ganti</button>
+                        <button type="button" onclick="confirmAutoFillChoice('append')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] font-bold uppercase tracking-wider">Tambahkan</button>
+                        <button type="button" onclick="cancelAutoFillChoice()" class="px-2 py-1 text-[10px] text-zinc-500 hover:text-zinc-300">Batal</button>
+                    </div>
+                </div>
+
+                <textarea id="context-input" rows="3" placeholder="Add specific weather, actions, vibe, or mood..." class="w-full px-4 py-3 rounded-xl bg-zinc-950 border border-borderDark focus:border-indigo-500 focus:outline-none text-sm text-zinc-200 placeholder-zinc-600 resize-none transition-colors"></textarea>
+            </div>
+
+            <!-- Hyper-Realism Engine Toggle -->
+            <div class="p-3.5 rounded-xl bg-zinc-950 border border-borderDark flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0">
+                        <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold tracking-wider uppercase text-zinc-100">HYPER-REALISM ENGINE</h3>
+                        <p class="text-[11px] text-zinc-500">Abolish plastic look &amp; enforce optics</p>
+                    </div>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input type="checkbox" id="hyper-realism-toggle" checked class="sr-only peer">
+                    <div class="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
+                </label>
+            </div>
+
+            <!-- Compile Architecture Button -->
+            <button type="button" id="compile-btn" onclick="compileArchitecture()" class="w-full py-4 px-5 rounded-xl bg-indigoGlow hover:bg-indigoHover text-white font-bold text-xs tracking-widest uppercase flex items-center justify-center gap-2.5 glow-indigo transition-all active:scale-[0.98]">
+                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                <span id="compile-btn-text">COMPILE ARCHITECTURE</span>
+            </button>
+        </section>
+
+        <!-- Output Terminal Card -->
+        <section class="glass-card rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
+            <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-zinc-400">
+                <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                <span>OUTPUT TERMINAL</span>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="summarize-btn" onclick="summarizeOutput()" class="px-3.5 py-2 rounded-xl bg-[#20132b] hover:bg-[#2a1938] border border-purple-500/30 text-purple-300 text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 transition-all active:scale-95">
+                    <i data-lucide="align-left" class="w-3.5 h-3.5"></i> SUMMARIZE
+                </button>
+                <button type="button" onclick="saveToLibrary()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-300 text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 transition-all active:scale-95">
+                    <i data-lucide="bookmark" class="w-3.5 h-3.5"></i> SAVE
+                </button>
+                <button type="button" onclick="copyOutput()" class="px-4 py-2 rounded-xl bg-indigoGlow hover:bg-indigoHover text-white text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 shadow-md transition-all active:scale-95">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i> COPY
+                </button>
+                <button type="button" onclick="copyFullPrompt()" class="px-3.5 py-2 rounded-xl bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 transition-all active:scale-95">
+                    <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i> Salin Lengkap
+                </button>
+                <button type="button" onclick="toggleExternalFormatBar()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/35 text-indigo-300 text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 transition-all active:scale-95">
+                    <i data-lucide="bot" class="w-3.5 h-3.5"></i> Salin untuk ChatGPT/Midjourney
+                </button>
+                <button type="button" onclick="shareFullPromptText()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-300 text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 transition-all active:scale-95">
+                    <i data-lucide="share-2" class="w-3.5 h-3.5"></i> Bagikan Teks
+                </button>
+            </div>
+
+            <!-- External Format Picker Bar (ChatGPT / Midjourney-Flux) -->
+            <div id="external-format-bar" class="hidden rounded-xl bg-zinc-950 border border-indigo-500/35 p-3 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-bold tracking-wider uppercase text-indigo-300">Pilih Format Tujuan</span>
+                    <button type="button" onclick="toggleExternalFormatBar(false)" class="p-1 text-zinc-500 hover:text-zinc-300">
+                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" onclick="copyFormattedPrompt('chatgpt')" class="py-2.5 px-3 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/35 text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="message-square" class="w-3.5 h-3.5"></i> ChatGPT
+                    </button>
+                    <button type="button" onclick="copyFormattedPrompt('midjourney')" class="py-2.5 px-3 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/70 border border-indigo-500/35 text-indigo-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Midjourney / Flux
+                    </button>
+                </div>
+            </div>
+
+            <!-- Editor Box -->
+            <div class="rounded-xl bg-zinc-950 border border-borderDark p-3.5 space-y-3">
+                <div class="inline-flex items-center px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-800">
+                    <span class="text-[10px] font-bold tracking-widest uppercase text-zinc-400">EDITOR ACTIVE</span>
+                </div>
+
+                <textarea id="output-terminal" rows="10" class="w-full bg-transparent font-mono text-xs sm:text-sm text-zinc-200 leading-relaxed focus:outline-none resize-y" placeholder="Hasil prompt architecture akan muncul di sini...">Subject: Person in the image
+Aspect Ratio: 9:16
+
+This ultra realistic, raw shot is taken by iphone and unedited, utilizing the golden ratio to frame the scene from a side-view perspective at a dark wood bar table. The lighting is naturally derived from the warm, yellow-toned glow of the bar's backlighting and soft overhead fixtures, creating deep shadows and realistic highlights on every surface. The camera viewpoint is candid and intimate, preserving natural skin texture and authentic ambient grain.</textarea>
+            </div>
+
+            <!-- Refine Parameters Input -->
+            <div class="flex items-center gap-2">
+                <input type="text" id="refine-input" placeholder="Refine parameters (e.g. 'shift lighting to moody blue')" class="flex-1 px-4 py-3 rounded-xl bg-zinc-950 border border-borderDark focus:border-indigo-500 focus:outline-none text-xs sm:text-sm text-zinc-200 placeholder-zinc-600 transition-colors" onkeydown="if(event.key==='Enter') refinePrompt()">
+                <button type="button" id="refine-btn" onclick="refinePrompt()" title="Refine Prompt" class="p-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-borderDark text-zinc-300 hover:text-white transition-all active:scale-95">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </section>
+
+        <!-- Generate Image Card -->
+        <section class="glass-card rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-zinc-300">
+                    <i data-lucide="wand-2" class="w-4 h-4 text-indigo-400"></i>
+                    <span>GENERATE IMAGE</span>
+                </div>
+                <span id="subject-count-badge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400">0/3 Foto</span>
+            </div>
+
+            <!-- Subject Photo Upload Zone (1-3 photos) -->
+            <div class="space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <label class="text-xs font-bold tracking-wider uppercase text-zinc-400">Upload Foto yang Dipakai</label>
+                    <span class="text-[10px] text-zinc-500">Subjek wajah dipertahankan (Maks. 3)</span>
+                </div>
+
+                <div id="subject-drop-zone" onclick="document.getElementById('subject-image-input').click()" class="cursor-pointer rounded-xl border-2 border-dashed border-zinc-800 hover:border-indigo-500/60 bg-zinc-950/60 transition-all p-4 flex items-center justify-center gap-3 text-left">
+                    <input type="file" id="subject-image-input" accept="image/*" multiple class="hidden" onchange="handleSubjectUpload(event)">
+                    <div class="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+                        <i data-lucide="user-plus" class="w-5 h-5 text-indigo-400"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs font-semibold text-zinc-200">Pilih 1–3 Foto Subjek (Wajah/Orang)</p>
+                        <p class="text-[11px] text-zinc-500 truncate">Terpisah dari Reference Engine (gaya/pose)</p>
+                    </div>
+                </div>
+
+                <!-- Thumbnail Grid / Subject Config Cards -->
+                <div id="subject-thumbnails" class="hidden space-y-2.5"></div>
+
+                <!-- Strict Face Lock Toggle -->
+                <div class="p-3 rounded-xl bg-zinc-950 border border-borderDark flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
+                            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-bold tracking-wider uppercase text-zinc-100">Kunci Wajah Ketat</h4>
+                            <p class="text-[10px] text-zinc-500">Cegah pertukaran wajah &amp; tanpa beautify</p>
+                        </div>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input type="checkbox" id="strict-face-lock-toggle" checked class="sr-only peer">
+                        <div class="w-10 h-5 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                    </label>
+                </div>
+
+                <!-- Remove Sunglasses Toggle -->
+                <div class="p-3 rounded-xl bg-zinc-950 border border-borderDark flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0">
+                            <i data-lucide="eye" class="w-4 h-4 text-amber-400"></i>
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-bold tracking-wider uppercase text-zinc-100">Hapus kacamata hitam (tampilkan mata jelas)</h4>
+                            <p class="text-[10px] text-zinc-500">Pertahankan kacamata bening bingkai hitam jika ada</p>
+                        </div>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input type="checkbox" id="remove-sunglasses-toggle" checked class="sr-only peer">
+                        <div class="w-10 h-5 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
+                    </label>
+                </div>
+
+                <!-- Inline Subject Validation Warning Box (No browser confirm()) -->
+                <div id="subject-validation-bar" class="hidden rounded-xl bg-rose-950/70 border border-rose-500/40 p-3 space-y-2.5">
+                    <div class="flex items-start gap-2">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-400 shrink-0 mt-0.5"></i>
+                        <div class="space-y-1 text-xs text-rose-200">
+                            <p class="font-bold">Peringatan Konfigurasi Subjek:</p>
+                            <ul id="subject-validation-list" class="list-disc list-inside text-[11px] text-rose-300 space-y-0.5"></ul>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-end gap-2">
+                        <button type="button" onclick="dismissValidationWarning()" class="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-[10px] font-bold uppercase tracking-wider">Perbaiki Dulu</button>
+                        <button type="button" onclick="proceedConfirmedGenerate()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold uppercase tracking-wider">Tetap Lanjut Generate</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Style Lock Box -->
+            <div class="p-3.5 rounded-xl bg-zinc-950 border border-borderDark space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 text-xs font-bold tracking-wider uppercase text-zinc-300">
+                        <i data-lucide="aperture" class="w-4 h-4 text-indigo-400"></i>
+                        <span>Style Lock</span>
+                    </div>
+                    <button type="button" id="btn-analyze-style" onclick="analyzeReferenceStyle(true)" class="px-2.5 py-1 rounded-lg bg-indigo-950/60 hover:bg-indigo-900/60 border border-indigo-500/30 text-[10px] font-bold tracking-wider uppercase text-indigo-300 flex items-center gap-1 transition-all active:scale-95">
+                        <i data-lucide="scan-eye" class="w-3 h-3"></i> Analisis Gaya
+                    </button>
+                </div>
+
+                <textarea id="style-lock-input" rows="2" placeholder="Analisis color grading, kontras, grain, lensa & pencahayaan dari foto referensi (otomatis terisi saat generate jika ada foto referensi, bisa diedit)..." class="w-full px-3 py-2 rounded-lg bg-zinc-900/80 border border-zinc-800 focus:border-indigo-500 focus:outline-none text-xs font-mono text-zinc-200 placeholder-zinc-600 resize-y transition-colors"></textarea>
+
+                <!-- Style Strength Slider: Low / Medium / High -->
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-zinc-400 font-medium">Kekuatan Gaya</span>
+                        <span id="style-strength-label" class="font-bold uppercase tracking-wider text-indigo-300">Medium</span>
+                    </div>
+                    <input type="range" id="style-strength-slider" min="0" max="2" step="1" value="1" oninput="updateStyleStrengthLabel(this.value)" class="w-full accent-indigo-500 cursor-pointer h-1.5 bg-zinc-800 rounded-lg">
+                    <div class="flex justify-between text-[10px] font-mono text-zinc-500">
+                        <span>Low</span>
+                        <span>Medium</span>
+                        <span>High</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Generate Image Buttons (Single & 3 Variations) -->
+            <div class="space-y-2.5">
+                <button type="button" id="generate-img-btn" onclick="generateImage(1)" class="w-full py-4 px-5 rounded-xl bg-indigoGlow hover:bg-indigoHover text-white font-bold text-xs tracking-widest uppercase flex items-center justify-center gap-2.5 glow-indigo transition-all active:scale-[0.98]">
+                    <i data-lucide="image" class="w-4 h-4"></i>
+                    <span id="generate-img-btn-text">Generate Image</span>
+                </button>
+                <button type="button" id="generate-3var-btn" onclick="generateImage(3)" class="w-full py-3 px-4 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-indigo-500/35 hover:border-indigo-500/60 text-indigo-300 font-bold text-xs tracking-widest uppercase flex items-center justify-center gap-2 transition-all active:scale-[0.98]">
+                    <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                    <span id="generate-3var-btn-text">Generate 3 Variasi</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- Result Card -->
+        <section id="result-section" class="hidden glass-card rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-zinc-300">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span>Result</span>
+                </div>
+                <div id="result-actions" class="hidden flex items-center gap-2 flex-wrap">
+                    <button type="button" id="regenerate-img-btn" onclick="generateImage(1)" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-200 text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Generate Ulang
+                    </button>
+                    <button type="button" onclick="downloadGeneratedImage()" class="px-3.5 py-2 rounded-xl bg-indigoGlow hover:bg-indigoHover text-white text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 shadow-md transition-all active:scale-95">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i> Download
+                    </button>
+                    <button type="button" id="share-img-btn" onclick="shareCurrentGeneratedImage()" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-200 text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="share-2" class="w-3.5 h-3.5"></i> Bagikan/Simpan
+                    </button>
+                </div>
+            </div>
+
+            <!-- Loading State -->
+            <div id="result-loading" class="hidden rounded-xl bg-zinc-950 border border-indigo-500/30 loading-pulse p-10 flex flex-col items-center justify-center text-center space-y-3 min-h-[260px]">
+                <div class="w-12 h-12 rounded-full bg-indigo-950/60 border border-indigo-500/40 flex items-center justify-center">
+                    <i data-lucide="loader-2" class="w-6 h-6 text-indigo-400 animate-spin"></i>
+                </div>
+                <div class="space-y-1">
+                    <p class="text-xs font-bold tracking-widest uppercase text-indigo-300">Synthesizing Visuals...</p>
+                    <p id="result-loading-sub" class="text-[11px] text-zinc-500">Merender gambar sesuai arsitektur prompt</p>
+                </div>
+            </div>
+
+            <!-- 3 Variations Grid -->
+            <div id="result-variations-wrap" class="hidden space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-bold tracking-widest uppercase text-indigo-300">Pilih Variasi (Tap untuk jadikan hasil utama)</span>
+                </div>
+                <div id="result-variations-grid" class="grid grid-cols-3 gap-2"></div>
+            </div>
+
+            <!-- Generated Image Output -->
+            <div id="result-image-wrapper" class="hidden rounded-xl bg-zinc-950 border border-borderDark overflow-hidden">
+                <img id="result-image" src="" alt="Generated Result" class="w-full h-auto object-contain max-h-[600px] mx-auto block">
+            </div>
+
+            <!-- Persistent Result History (Max 30 in IndexedDB, fallback to memory) -->
+            <div id="result-history-wrap" class="hidden pt-3 border-t border-borderDark space-y-2.5">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-2">
+                        <span class="text-[10px] font-bold tracking-widest uppercase text-zinc-400">Riwayat Hasil</span>
+                        <span id="result-history-count" class="text-[10px] font-mono text-zinc-500">0/30</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <button type="button" onclick="saveAllHistoryToGallery()" class="px-2.5 py-1 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/70 border border-indigo-500/35 text-indigo-300 text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 transition-all active:scale-95">
+                            <i data-lucide="images" class="w-3 h-3"></i> Simpan semua ke Galeri
+                        </button>
+                        <button type="button" onclick="requestClearAllHistory()" class="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/35 text-rose-300 text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 transition-all active:scale-95">
+                            <i data-lucide="trash-2" class="w-3 h-3"></i> Hapus semua riwayat
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Inline Confirm Clear All History -->
+                <div id="clear-history-confirm-bar" class="hidden rounded-xl bg-rose-950/70 border border-rose-500/40 p-2.5 flex items-center justify-between gap-2 flex-wrap">
+                    <span class="text-[11px] text-rose-200 font-medium">Hapus semua 30 riwayat gambar permanen?</span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="cancelClearAllHistory()" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-[10px] font-bold uppercase tracking-wider">Batal</button>
+                        <button type="button" onclick="confirmClearAllHistory()" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold uppercase tracking-wider">Ya, Hapus Semua</button>
+                    </div>
+                </div>
+
+                <!-- Selected History Item Info & Per-Item Actions -->
+                <div id="selected-history-bar" class="hidden rounded-xl bg-zinc-950 border border-zinc-800 p-2.5 space-y-2">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="flex items-center gap-2 text-[10px] font-mono text-zinc-400">
+                            <span id="selected-history-ratio" class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200">9:16</span>
+                            <span id="selected-history-time">-</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button type="button" onclick="downloadSelectedHistoryItem()" class="px-2 py-1 rounded-lg bg-indigoGlow hover:bg-indigoHover text-white text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 transition-all active:scale-95">
+                                <i data-lucide="download" class="w-3 h-3"></i> Download
+                            </button>
+                            <button type="button" onclick="shareSelectedHistoryItem()" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 transition-all active:scale-95">
+                                <i data-lucide="share-2" class="w-3 h-3"></i> Bagikan/Simpan
+                            </button>
+                            <button type="button" onclick="deleteSelectedHistoryItem()" class="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-600 border border-rose-500/30 text-rose-200 hover:text-white text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 transition-all active:scale-95">
+                                <i data-lucide="trash-2" class="w-3 h-3"></i> Hapus
+                            </button>
+                        </div>
+                    </div>
+                    <p id="selected-history-prompt" class="text-[11px] font-mono text-zinc-400 line-clamp-2"></p>
+                </div>
+
+                <div id="result-history-list" class="flex items-center gap-2 overflow-x-auto pb-1"></div>
+
+                <p class="text-[10px] text-zinc-500 flex items-center gap-1.5">
+                    <i data-lucide="info" class="w-3 h-3 text-amber-400/80 shrink-0"></i>
+                    <span>Riwayat bisa hilang jika data browser dibersihkan. Simpan hasil penting ke Galeri.</span>
+                </p>
+            </div>
+        </section>
+
+    </div>
+
+    <!-- Fullscreen Image Save Fallback Modal -->
+    <div id="image-fallback-modal" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-surface border border-borderDark rounded-2xl w-full max-w-md p-4 space-y-3 shadow-2xl">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-zinc-200">Simpan Gambar</span>
+                <button type="button" onclick="closeImageFallbackModal()" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <p class="text-xs text-amber-300 bg-amber-950/50 border border-amber-500/30 rounded-lg px-3 py-2 text-center font-medium">
+                Tekan lama gambar lalu Simpan
+            </p>
+            <div class="rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800 max-h-[60vh] flex items-center justify-center">
+                <img id="fallback-modal-img" src="" alt="Preview Simpan" class="w-full h-auto max-h-[60vh] object-contain">
+            </div>
+            <div class="flex items-center justify-end gap-2">
+                <button type="button" id="fallback-open-tab-btn" class="w-full py-2.5 px-4 rounded-xl bg-indigoGlow hover:bg-indigoHover text-white text-xs font-bold tracking-wider uppercase flex items-center justify-center gap-2">
+                    <i data-lucide="external-link" class="w-4 h-4"></i> Buka di tab baru
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Manual Text Copy Fallback Modal -->
+    <div id="text-copy-fallback-modal" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-surface border border-borderDark rounded-2xl w-full max-w-md p-4 space-y-3 shadow-2xl">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-zinc-200">Salin Teks Manual</span>
+                <button type="button" onclick="closeTextCopyFallbackModal()" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <p class="text-xs text-amber-300 bg-amber-950/50 border border-amber-500/30 rounded-lg px-3 py-2 text-center font-medium">
+                Tekan lama lalu Salin
+            </p>
+            <textarea id="fallback-copy-textarea" rows="8" readonly onclick="this.select()" class="w-full p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-200 focus:outline-none resize-y select-all"></textarea>
+            <button type="button" onclick="closeTextCopyFallbackModal()" class="w-full py-2.5 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold tracking-wider uppercase">
+                Tutup
+            </button>
+        </div>
+    </div>
+
+    <!-- Library Modal -->
+    <div id="library-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-surface border border-borderDark rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 border-b border-borderDark flex items-center justify-between">
+                <div class="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-white">
+                    <i data-lucide="history" class="w-4 h-4 text-indigo-400"></i>
+                    <span>Prompt Architecture Library</span>
+                </div>
+                <button type="button" onclick="toggleLibraryModal()" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="library-list" class="p-4 overflow-y-auto space-y-3 flex-1">
+                <!-- Library items injected via JS -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Centralized Model Constants
+        const MODELS = {
+            TEXT_VISION: 'gemini-3-flash-preview',
+            IMAGE_EDIT: 'gemini-3.1-flash-image',
+            IMAGE_GEN: 'gemini-3.1-flash-image'
+        };
+
+        const apiKey = ""; // Canvas provides API key automatically at runtime
+
+        // Initialize Lucide Icons safely
+        function refreshIcons() {
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons();
+            }
+        }
+        refreshIcons();
+
+        // Safe localStorage helpers
+        function safeGetLibrary() {
+            try {
+                const raw = localStorage.getItem('vision_engine_library');
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function safeSaveLibrary(list) {
+            try {
+                localStorage.setItem('vision_engine_library', JSON.stringify(list));
+            } catch (err) {
+                showToast(`Peringatan penyimpanan lokal: ${err.message}`, 'warning');
+            }
+        }
+
+        // Escape HTML helper
+        function escapeHTML(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        // Application State
+        const state = {
+            imageBase64: null,
+            imageMimeType: null,
+            subjectImages: [], // Array of { id, base64, mimeType, dataUrl, position, gender } (max 3)
+            generatedImageUrl: null,
+            selectedHistoryId: null,
+            variationUrls: [],
+            resultHistory: [], // Max 30 items: { id, dataUrl, prompt, ratio, timestamp }
+            idbAvailable: true,
+            idbFallbackNotified: false,
+            extractedVisual: null, // { type: 'BACKGROUND' | 'OUTFIT', dataUrl, base64, mimeType }
+            activeBackgroundVisual: null, // { base64, mimeType, dataUrl }
+            activeOutfitVisual: null, // { base64, mimeType, dataUrl }
+            styleLockAnalyzedForRef: false,
+            pendingAutoFillText: '',
+            pendingGenerateCount: 1,
+            engineMode: 'IPHONE LOOK',
+            outfitSynthesis: 'Keep Look',
+            aspectRatio: '9:16',
+            lastExtractedText: '',
+            library: safeGetLibrary()
+        };
+
+        // IndexedDB Storage Engine (Max 30 history items + last workspace state)
+        const IDB_CONFIG = {
+            NAME: 'VisionEngineDB',
+            VERSION: 1,
+            STORE_HISTORY: 'result_history',
+            STORE_STATE: 'app_state',
+            MAX_ITEMS: 30
+        };
+
+        function openVisionDB() {
+            return new Promise((resolve, reject) => {
+                try {
+                    if (!window.indexedDB) {
+                        reject(new Error('IndexedDB tidak didukung browser ini'));
+                        return;
+                    }
+                    const request = indexedDB.open(IDB_CONFIG.NAME, IDB_CONFIG.VERSION);
+                    request.onupgradeneeded = (e) => {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains(IDB_CONFIG.STORE_HISTORY)) {
+                            db.createObjectStore(IDB_CONFIG.STORE_HISTORY, { keyPath: 'id' });
+                        }
+                        if (!db.objectStoreNames.contains(IDB_CONFIG.STORE_STATE)) {
+                            db.createObjectStore(IDB_CONFIG.STORE_STATE, { keyPath: 'key' });
+                        }
+                    };
+                    request.onsuccess = (e) => resolve(e.target.result);
+                    request.onerror = (e) => reject(e.target.error || new Error('Gagal membuka IndexedDB'));
+                } catch (err) {
+                    reject(err);
+                }
+            });
+        }
+
+        function handleIDBFallback(err) {
+            state.idbAvailable = false;
+            if (!state.idbFallbackNotified) {
+                state.idbFallbackNotified = true;
+                showToast(`Penyimpanan permanen gagal (${err?.message || 'IndexedDB error'}), beralih ke memori sementara.`, 'warning');
+            }
+        }
+
+        async function idbGetAllHistory() {
+            try {
+                const db = await openVisionDB();
+                return await new Promise((resolve, reject) => {
+                    const tx = db.transaction(IDB_CONFIG.STORE_HISTORY, 'readonly');
+                    const store = tx.objectStore(IDB_CONFIG.STORE_HISTORY);
+                    const req = store.getAll();
+                    req.onsuccess = () => {
+                        const items = Array.isArray(req.result) ? req.result : [];
+                        items.sort((a, b) => (b.id || 0) - (a.id || 0));
+                        resolve(items.slice(0, IDB_CONFIG.MAX_ITEMS));
+                    };
+                    req.onerror = () => reject(req.error);
+                });
+            } catch (err) {
+                handleIDBFallback(err);
+                return state.resultHistory;
+            }
+        }
+
+        async function idbSaveHistoryItem(item) {
+            try {
+                const db = await openVisionDB();
+                await new Promise((resolve, reject) => {
+                    const tx = db.transaction(IDB_CONFIG.STORE_HISTORY, 'readwrite');
+                    const store = tx.objectStore(IDB_CONFIG.STORE_HISTORY);
+                    store.put(item);
+                    const getAllReq = store.getAll();
+                    getAllReq.onsuccess = () => {
+                        const all = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+                        if (all.length > IDB_CONFIG.MAX_ITEMS) {
+                            all.sort((a, b) => (b.id || 0) - (a.id || 0));
+                            const toDelete = all.slice(IDB_CONFIG.MAX_ITEMS);
+                            toDelete.forEach(old => store.delete(old.id));
+                        }
+                    };
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                });
+            } catch (err) {
+                handleIDBFallback(err);
+            }
+        }
+
+        async function idbDeleteHistoryItem(id) {
+            try {
+                const db = await openVisionDB();
+                await new Promise((resolve, reject) => {
+                    const tx = db.transaction(IDB_CONFIG.STORE_HISTORY, 'readwrite');
+                    tx.objectStore(IDB_CONFIG.STORE_HISTORY).delete(id);
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                });
+            } catch (err) {
+                handleIDBFallback(err);
+            }
+        }
+
+        async function idbClearAllHistory() {
+            try {
+                const db = await openVisionDB();
+                await new Promise((resolve, reject) => {
+                    const tx = db.transaction(IDB_CONFIG.STORE_HISTORY, 'readwrite');
+                    tx.objectStore(IDB_CONFIG.STORE_HISTORY).clear();
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                });
+            } catch (err) {
+                handleIDBFallback(err);
+            }
+        }
+
+        async function idbSaveWorkspaceState() {
+            try {
+                const db = await openVisionDB();
+                const payload = {
+                    key: 'last_workspace',
+                    prompt: document.getElementById('output-terminal')?.value || '',
+                    ratio: state.aspectRatio,
+                    context: document.getElementById('context-input')?.value || '',
+                    location: document.getElementById('location-input')?.value || '',
+                    updatedAt: Date.now()
+                };
+                await new Promise((resolve, reject) => {
+                    const tx = db.transaction(IDB_CONFIG.STORE_STATE, 'readwrite');
+                    tx.objectStore(IDB_CONFIG.STORE_STATE).put(payload);
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                });
+            } catch (err) {
+                handleIDBFallback(err);
+            }
+        }
+
+        async function idbLoadWorkspaceState() {
+            try {
+                const db = await openVisionDB();
+                return await new Promise((resolve, reject) => {
+                    const tx = db.transaction(IDB_CONFIG.STORE_STATE, 'readonly');
+                    const req = tx.objectStore(IDB_CONFIG.STORE_STATE).get('last_workspace');
+                    req.onsuccess = () => resolve(req.result || null);
+                    req.onerror = () => reject(req.error);
+                });
+            } catch (err) {
+                handleIDBFallback(err);
+                return null;
+            }
+        }
+
+        let workspaceSaveTimer = null;
+        function scheduleSaveWorkspaceState() {
+            clearTimeout(workspaceSaveTimer);
+            workspaceSaveTimer = setTimeout(() => {
+                idbSaveWorkspaceState();
+            }, 350);
+        }
+
+        // Exponential Backoff Fetch Wrapper
+        async function fetchWithBackoff(url, payload, maxRetries = 4) {
+            let delay = 1000;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.ok) {
+                        return await response.json();
+                    }
+
+                    let errDetail = `HTTP ${response.status}`;
+                    try {
+                        const errJson = await response.json();
+                        errDetail = errJson?.error?.message || errDetail;
+                    } catch (_) {}
+
+                    if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+                        await new Promise(r => setTimeout(r, delay));
+                        delay *= 2;
+                        continue;
+                    }
+                    throw new Error(errDetail);
+                } catch (err) {
+                    if (attempt === maxRetries) throw err;
+                    await new Promise(r => setTimeout(r, delay));
+                    delay *= 2;
+                }
+            }
+        }
+
+        // Gemini Text & Vision API Helper
+        async function callGeminiAPI(parts, systemInstructionText = null) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.TEXT_VISION}:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ role: 'user', parts }]
+            };
+            if (systemInstructionText) {
+                payload.systemInstruction = { parts: [{ text: systemInstructionText }] };
+            }
+            const data = await fetchWithBackoff(url, payload);
+            const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!text) {
+                const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || 'Empty response';
+                throw new Error(`Respons model kosong (${reason})`);
+            }
+            return text.trim();
+        }
+
+        // Resize Image File (max 1024px) before converting to Base64
+        function resizeImageFile(file, maxDim = 1024) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        let { width, height } = img;
+                        if (width > maxDim || height > maxDim) {
+                            if (width > height) {
+                                height = Math.round((height * maxDim) / width);
+                                width = maxDim;
+                            } else {
+                                width = Math.round((width * maxDim) / height);
+                                height = maxDim;
+                            }
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+
+                        const mimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+                        const dataUrl = canvas.toDataURL(mimeType, 0.9);
+                        const base64 = dataUrl.split(',')[1];
+                        resolve({ base64, mimeType, dataUrl });
+                    };
+                    img.onerror = () => reject(new Error('Gagal membaca dimensi gambar'));
+                    img.src = e.target.result;
+                };
+                reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // DataURL to Blob & Fallback Preview Helpers
+        function dataUrlToBlob(dataUrl) {
+            const parts = dataUrl.split(',');
+            const mimeMatch = parts[0].match(/:(.*?);/);
+            const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+            const binary = atob(parts[1]);
+            const array = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                array[i] = binary.charCodeAt(i);
+            }
+            return new Blob([array], { type: mime });
+        }
+
+        function openImageFallbackModal(dataUrl, existingBlobUrl = null) {
+            const modal = document.getElementById('image-fallback-modal');
+            const imgEl = document.getElementById('fallback-modal-img');
+            const openTabBtn = document.getElementById('fallback-open-tab-btn');
+
+            imgEl.src = dataUrl;
+            modal.classList.remove('hidden');
+
+            openTabBtn.onclick = () => {
+                try {
+                    const url = existingBlobUrl || URL.createObjectURL(dataUrlToBlob(dataUrl));
+                    window.open(url, '_blank', 'noopener');
+                } catch (_) {
+                    window.open(dataUrl, '_blank', 'noopener');
+                }
+            };
+        }
+
+        // Engine Mode, Outfit Synthesis & Aspect Ratio Controls
+        function setEngineMode(mode) {
+            state.engineMode = mode;
+            const iphoneBtn = document.getElementById('mode-iphone');
+            const generalBtn = document.getElementById('mode-general');
+
+            const activeClass = 'w-full py-3.5 px-4 rounded-xl bg-indigoGlow text-white font-bold text-xs tracking-widest uppercase flex items-center justify-center gap-2 glow-indigo transition-all';
+            const inactiveClass = 'w-full py-3.5 px-4 rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-borderDark text-zinc-400 font-bold text-xs tracking-widest uppercase flex items-center justify-center gap-2 transition-all';
+
+            iphoneBtn.className = mode === 'IPHONE LOOK' ? activeClass : inactiveClass;
+            generalBtn.className = mode === 'GENERAL IMG2PROMPT' ? activeClass : inactiveClass;
+        }
+
+        function setOutfitSynthesis(option) {
+            state.outfitSynthesis = option;
+            const blankBtn = document.getElementById('outfit-blank');
+            const keepBtn = document.getElementById('outfit-keep');
+
+            const activeClass = 'py-2.5 rounded-lg text-xs font-semibold bg-zinc-800/90 text-white shadow transition-all';
+            const inactiveClass = 'py-2.5 rounded-lg text-xs font-semibold text-zinc-500 hover:text-zinc-300 transition-all';
+
+            blankBtn.className = option === 'Blank' ? activeClass : inactiveClass;
+            keepBtn.className = option === 'Keep Look' ? activeClass : inactiveClass;
+        }
+
+        function setAspectRatio(ratio) {
+            state.aspectRatio = ratio;
+            document.querySelectorAll('.ratio-btn').forEach(btn => {
+                const isSelected = btn.getAttribute('data-ratio') === ratio;
+                btn.className = isSelected
+                    ? 'ratio-btn py-2.5 rounded-lg text-xs font-semibold bg-zinc-800/90 text-white border border-zinc-700/80 flex items-center justify-center gap-1.5 shadow transition-all'
+                    : 'ratio-btn py-2.5 rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-300 flex items-center justify-center gap-1.5 transition-all';
+            });
+            scheduleSaveWorkspaceState();
+        }
+
+        // Ordered labeled parts in generateWithGeminiFlashImage
+        async function generateWithGeminiFlashImage(promptText, useUploadedImages = false, seed = null) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.IMAGE_EDIT}:generateContent?key=${apiKey}`;
+            const parts = [];
+
+            if (useUploadedImages) {
+                // 1. Reference Engine image first
+                if (state.imageBase64) {
+                    parts.push({ text: 'Image 1: STYLE, POSE AND COMPOSITION REFERENCE. Copy its color grading, lighting, camera angle, pose, outfit style and framing.' });
+                    parts.push({
+                        inlineData: {
+                            mimeType: state.imageMimeType || 'image/jpeg',
+                            data: state.imageBase64
+                        }
+                    });
+                }
+
+                // 2. Individual Subject photos (Pria / Wanita) ordered cleanly
+                const posMap = { 'Kiri': 'left', 'Kanan': 'right', 'Tengah': 'center' };
+                const individuals = state.subjectImages.filter(img => img.gender !== 'Pasangan');
+                individuals.forEach((img, idx) => {
+                    const posEn = posMap[img.position] || (img.gender === 'Wanita' ? 'right' : 'left');
+                    const label = img.gender === 'Wanita'
+                        ? `Subject ${idx + 1} (woman in hijab, position ${posEn}): this is the EXACT FACE to use for the woman.`
+                        : `Subject ${idx + 1} (man, position ${posEn}): this is the EXACT FACE to use for the man.`;
+
+                    parts.push({ text: label });
+                    parts.push({
+                        inlineData: {
+                            mimeType: img.mimeType || 'image/jpeg',
+                            data: img.base64
+                        }
+                    });
+                });
+
+                // 3. Couple reference photo(s) (Pasangan)
+                const couples = state.subjectImages.filter(img => img.gender === 'Pasangan');
+                couples.forEach(() => {
+                    parts.push({ text: 'Couple reference photo: the same two people together. Use only for relative height, body proportions and how they look together. Do not copy its background, outfit or expression.' });
+                    parts.push({
+                        inlineData: {
+                            mimeType: couples[0].mimeType || 'image/jpeg',
+                            data: couples[0].base64
+                        }
+                    });
+                });
+
+                // 4. Background reference
+                if (state.activeBackgroundVisual) {
+                    parts.push({ text: 'Background reference' });
+                    parts.push({
+                        inlineData: {
+                            mimeType: state.activeBackgroundVisual.mimeType || 'image/png',
+                            data: state.activeBackgroundVisual.base64
+                        }
+                    });
+                }
+
+                // 5. Outfit reference
+                if (state.activeOutfitVisual) {
+                    parts.push({ text: 'Outfit reference' });
+                    parts.push({
+                        inlineData: {
+                            mimeType: state.activeOutfitVisual.mimeType || 'image/png',
+                            data: state.activeOutfitVisual.base64
+                        }
+                    });
+                }
+            }
+
+            parts.push({ text: promptText });
+
+            const generationConfig = {
+                responseModalities: ['TEXT', 'IMAGE'],
+                imageConfig: {
+                    aspectRatio: state.aspectRatio
+                }
+            };
+            if (typeof seed === 'number') {
+                generationConfig.seed = seed;
+            }
+
+            const payload = {
+                contents: [{ role: 'user', parts: parts }],
+                generationConfig
+            };
+
+            const data = await fetchWithBackoff(url, payload);
+            const candidateParts = data?.candidates?.[0]?.content?.parts || [];
+            const imagePart = candidateParts.find(p => p.inlineData && p.inlineData.data);
+
+            if (!imagePart) {
+                throw new Error('Model tidak mengembalikan data gambar');
+            }
+
+            const mime = imagePart.inlineData.mimeType || 'image/png';
+            return `data:${mime};base64,${imagePart.inlineData.data}`;
+        }
+
+        // Text-to-Image Generation fallback/primary when no visual reference is attached
+        async function generateTextToImage(promptText, seed = null) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.IMAGE_GEN}:generateContent?key=${apiKey}`;
+            const generationConfig = {
+                responseModalities: ['IMAGE'],
+                imageConfig: {
+                    aspectRatio: state.aspectRatio
+                }
+            };
+            if (typeof seed === 'number') {
+                generationConfig.seed = seed;
+            }
+
+            const payload = {
+                contents: [{ role: 'user', parts: [{ text: promptText }] }],
+                generationConfig
+            };
+
+            const data = await fetchWithBackoff(url, payload);
+            const candidateParts = data?.candidates?.[0]?.content?.parts || [];
+            const imagePart = candidateParts.find(p => p.inlineData && p.inlineData.data);
+
+            if (!imagePart) {
+                throw new Error('Model gambar tidak mengembalikan hasil');
+            }
+
+            const mime = imagePart.inlineData.mimeType || 'image/png';
+            return `data:${mime};base64,${imagePart.inlineData.data}`;
+        }
+
+        // Subject Photos Upload & Metadata Handling (Pria / Wanita / Pasangan)
+        async function handleSubjectUpload(event) {
+            const files = Array.from(event.target.files || []);
+            if (!files.length) return;
+
+            const remainingSlots = 3 - state.subjectImages.length;
+            if (remainingSlots <= 0) {
+                showToast('Maksimal 3 foto subjek sudah tercapai!', 'warning');
+                event.target.value = '';
+                return;
+            }
+
+            const filesToProcess = files.slice(0, remainingSlots);
+            if (files.length > remainingSlots) {
+                showToast(`Hanya ${remainingSlots} foto tambahan yang dimuat (maks 3).`, 'warning');
+            }
+
+            for (const file of filesToProcess) {
+                try {
+                    const resized = await resizeImageFile(file, 1024);
+                    const hasMan = state.subjectImages.some(s => s.gender === 'Pria');
+                    const hasWoman = state.subjectImages.some(s => s.gender === 'Wanita');
+                    let defaultGender = 'Pria';
+                    if (hasMan && !hasWoman) defaultGender = 'Wanita';
+                    else if (hasMan && hasWoman) defaultGender = 'Pasangan';
+
+                    const defaultPosition = defaultGender === 'Wanita' ? 'Kanan' : 'Kiri';
+
+                    state.subjectImages.push({
+                        id: Date.now() + Math.random(),
+                        base64: resized.base64,
+                        mimeType: resized.mimeType,
+                        dataUrl: resized.dataUrl,
+                        position: defaultPosition,
+                        gender: defaultGender
+                    });
+                    renderSubjectThumbnails();
+                } catch (err) {
+                    showToast(`Gagal memproses foto: ${err.message}`, 'error');
+                }
+            }
+
+            event.target.value = '';
+        }
+
+        function updateSubjectMeta(id, field, value) {
+            const item = state.subjectImages.find(img => img.id === id);
+            if (!item) return;
+            item[field] = value;
+
+            // Default position rules when gender changes
+            if (field === 'gender') {
+                if (value === 'Pria') {
+                    item.position = 'Kiri';
+                } else if (value === 'Wanita') {
+                    item.position = 'Kanan';
+                }
+            }
+            renderSubjectThumbnails();
+        }
+
+        function removeSubjectImage(id) {
+            state.subjectImages = state.subjectImages.filter(img => img.id !== id);
+            renderSubjectThumbnails();
+            showToast('Foto subjek dihapus', 'info');
+        }
+
+        // Validate Subject Configuration before Generate
+        function validateSubjectConfigs() {
+            const warnings = [];
+            const flaggedIds = new Set();
+            const individuals = state.subjectImages.filter(s => s.gender !== 'Pasangan');
+            const couples = state.subjectImages.filter(s => s.gender === 'Pasangan');
+
+            // a. Two subjects sharing the same position / colliding positions
+            const posGroups = {};
+            individuals.forEach(s => {
+                posGroups[s.position] = posGroups[s.position] || [];
+                posGroups[s.position].push(s);
+            });
+            Object.entries(posGroups).forEach(([pos, list]) => {
+                if (list.length > 1) {
+                    warnings.push(`Dua subjek memakai posisi yang sama (${pos}) sehingga posisinya bertabrakan.`);
+                    list.forEach(s => flaggedIds.add(s.id));
+                }
+            });
+
+            // b. Couple photo exists without individual Pria and Wanita photos
+            if (couples.length > 0) {
+                const hasPria = individuals.some(s => s.gender === 'Pria');
+                const hasWanita = individuals.some(s => s.gender === 'Wanita');
+                if (!hasPria || !hasWanita) {
+                    warnings.push('Ada foto Pasangan tetapi belum lengkap foto individual Pria dan Wanita.');
+                    couples.forEach(s => flaggedIds.add(s.id));
+                }
+            }
+
+            // c. More than 1 photo with the exact same Gender and Position
+            const comboGroups = {};
+            state.subjectImages.forEach(s => {
+                const key = s.gender === 'Pasangan' ? 'Pasangan' : `${s.gender}|${s.position}`;
+                comboGroups[key] = comboGroups[key] || [];
+                comboGroups[key].push(s);
+            });
+            Object.entries(comboGroups).forEach(([key, list]) => {
+                if (list.length > 1) {
+                    const label = key === 'Pasangan' ? 'Jenis Pasangan' : `Jenis ${key.replace('|', ' & Posisi ')}`;
+                    warnings.push(`Ada lebih dari 1 foto dengan ${label} yang sama.`);
+                    list.forEach(s => flaggedIds.add(s.id));
+                }
+            });
+
+            return { warnings, flaggedIds };
+        }
+
+        function dismissValidationWarning() {
+            document.getElementById('subject-validation-bar').classList.add('hidden');
+        }
+
+        function proceedConfirmedGenerate() {
+            document.getElementById('subject-validation-bar').classList.add('hidden');
+            generateImage(state.pendingGenerateCount || 1, true);
+        }
+
+        function renderSubjectThumbnails(flaggedIds = new Set()) {
+            const container = document.getElementById('subject-thumbnails');
+            const badge = document.getElementById('subject-count-badge');
+            const dropZone = document.getElementById('subject-drop-zone');
+
+            badge.textContent = `${state.subjectImages.length}/3 Foto`;
+
+            if (state.subjectImages.length === 0) {
+                container.classList.add('hidden');
+                container.innerHTML = '';
+                dropZone.classList.remove('hidden');
+                document.getElementById('subject-validation-bar').classList.add('hidden');
+                return;
+            }
+
+            container.classList.remove('hidden');
+            if (state.subjectImages.length >= 3) {
+                dropZone.classList.add('hidden');
+            } else {
+                dropZone.classList.remove('hidden');
+            }
+
+            container.innerHTML = state.subjectImages.map((img, idx) => {
+                const isCouple = img.gender === 'Pasangan';
+                const isFlagged = flaggedIds.has(img.id);
+                const cardBorder = isFlagged
+                    ? 'border-rose-500 ring-1 ring-rose-500/50 bg-rose-950/25'
+                    : 'border-zinc-800 bg-zinc-950';
+
+                return `
+                    <div class="p-2.5 rounded-xl border transition-all flex items-center gap-3 ${cardBorder}">
+                        <div class="relative w-16 h-16 rounded-lg overflow-hidden bg-zinc-900 border ${isFlagged ? 'border-rose-500' : 'border-zinc-800'} shrink-0">
+                            <img src="${img.dataUrl}" alt="Subject ${idx + 1}" class="w-full h-full object-cover">
+                            ${isFlagged ? '<span class="absolute top-1 left-1 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-zinc-950"></span>' : ''}
+                        </div>
+                        <div class="flex-1 min-w-0 space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-[11px] font-bold tracking-wider uppercase ${isFlagged ? 'text-rose-300' : 'text-indigo-300'}">${isCouple ? 'Pasangan (2 Orang)' : `Subject ${idx + 1}`}</span>
+                                    ${isFlagged ? '<span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">Cek</span>' : ''}
+                                </div>
+                                <button type="button" onclick="removeSubjectImage(${img.id})" title="Hapus Foto Subjek" class="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-rose-950/50 transition-colors">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                            <div class="grid ${isCouple ? 'grid-cols-1' : 'grid-cols-2'} gap-2">
+                                <select onchange="updateSubjectMeta(${img.id}, 'gender', this.value)" class="px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-200 focus:border-indigo-500 focus:outline-none">
+                                    <option value="Pria" ${img.gender === 'Pria' ? 'selected' : ''}>Pria</option>
+                                    <option value="Wanita" ${img.gender === 'Wanita' ? 'selected' : ''}>Wanita</option>
+                                    <option value="Pasangan" ${img.gender === 'Pasangan' ? 'selected' : ''}>Pasangan (2 orang)</option>
+                                </select>
+                                ${isCouple ? '' : `
+                                <select onchange="updateSubjectMeta(${img.id}, 'position', this.value)" class="px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-200 focus:border-indigo-500 focus:outline-none">
+                                    <option value="Kiri" ${img.position === 'Kiri' ? 'selected' : ''}>Posisi: Kiri</option>
+                                    <option value="Tengah" ${img.position === 'Tengah' ? 'selected' : ''}>Posisi: Tengah</option>
+                                    <option value="Kanan" ${img.position === 'Kanan' ? 'selected' : ''}>Posisi: Kanan</option>
+                                </select>
+                                `}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            refreshIcons();
+        }
+
+        // Toast Notification System
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const styles = {
+                success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+                error: 'bg-rose-950/95 border-rose-500/40 text-rose-200',
+                warning: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
+                info: 'bg-zinc-900/95 border-indigo-500/40 text-zinc-200'
+            };
+            toast.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border shadow-xl backdrop-blur-md text-xs font-medium flex items-center gap-2 transition-all duration-300 ${styles[type] || styles.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // Reference Image Upload & Drag-Drop Handlers
+        async function processReferenceFile(file) {
+            if (!file || !file.type.startsWith('image/')) {
+                showToast('Harap pilih file gambar yang valid (JPG, PNG, WEBP).', 'warning');
+                return;
+            }
+            try {
+                const resized = await resizeImageFile(file, 1024);
+                state.imageBase64 = resized.base64;
+                state.imageMimeType = resized.mimeType;
+                state.styleLockAnalyzedForRef = false;
+
+                const previewEl = document.getElementById('image-preview');
+                previewEl.src = resized.dataUrl;
+                previewEl.classList.remove('hidden');
+                document.getElementById('upload-placeholder').classList.add('hidden');
+                document.getElementById('change-image-overlay').classList.remove('hidden');
+                document.getElementById('clear-image-btn').classList.remove('hidden');
+                showToast('Foto referensi berhasil dimuat!', 'success');
+            } catch (err) {
+                showToast(`Gagal memuat foto referensi: ${err.message}`, 'error');
+            }
+        }
+
+        async function handleImageUpload(event) {
+            const file = event.target.files?.[0];
+            if (file) {
+                await processReferenceFile(file);
+            }
+            event.target.value = '';
+        }
+
+        // Style Lock Analysis & Strength Slider
+        function updateStyleStrengthLabel(val) {
+            const labels = ['Low', 'Medium', 'High'];
+            const labelEl = document.getElementById('style-strength-label');
+            if (labelEl) labelEl.textContent = labels[Number(val)] || 'Medium';
+        }
+
+        function getStyleStrengthDescriptor() {
+            const val = Number(document.getElementById('style-strength-slider')?.value ?? 1);
+            if (val === 0) return 'Low Influence — subtle inspiration';
+            if (val === 2) return 'High Influence — strict match of color grading, contrast, grain & optics';
+            return 'Medium Influence — balanced adherence to lighting & tone';
+        }
+
+        async function analyzeReferenceStyle(notifyUser = true) {
+            if (!state.imageBase64) {
+                if (notifyUser) showToast('Upload foto referensi terlebih dahulu untuk Analisis Gaya!', 'warning');
+                return '';
+            }
+            const btn = document.getElementById('btn-analyze-style');
+            const origHTML = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = `<i data-lucide="loader-2" class="w-3 h-3 animate-spin"></i> Menganalisis...`;
+                refreshIcons();
+            }
+
+            try {
+                const parts = [
+                    {
+                        text: 'Analyze ONLY the photographic aesthetics of this reference image in 2 concise sentences in English: color grading, contrast curve, film grain/sensor texture, focal length/lens feel, and lighting setup. Do not describe the people.'
+                    },
+                    {
+                        inlineData: {
+                            mimeType: state.imageMimeType || 'image/jpeg',
+                            data: state.imageBase64
+                        }
+                    }
+                ];
+                const analysis = await callGeminiAPI(parts);
+                document.getElementById('style-lock-input').value = analysis;
+                state.styleLockAnalyzedForRef = true;
+                if (notifyUser) showToast('Analisis Style Lock selesai!', 'success');
+                return analysis;
+            } catch (err) {
+                if (notifyUser) showToast(`Analisis gaya gagal: ${err.message}`, 'error');
+                return '';
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHTML;
+                    refreshIcons();
+                }
+            }
+        }
+
+        // Blob Download, Share & Fallback Modal Helpers
+        function triggerBlobDownload(dataUrl, filename = 'vision-engine.png') {
+            if (!dataUrl) return;
+
+            const inIframe = window.self !== window.top;
+            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+            // Lingkungan yang sering memblokir download otomatis
+            if (inIframe || isMobile) {
+                shareOrSaveImage(dataUrl, filename);
+                return;
+            }
+
+            try {
+                const blobUrl = URL.createObjectURL(dataUrlToBlob(dataUrl));
+                const a = document.createElement('a');
+                a.href = blobUrl;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+                showToast('Mengunduh gambar...', 'success');
+            } catch (_) {
+                openImageFallbackModal(dataUrl);
+            }
+        }
+
+        async function shareOrSaveImage(dataUrl, filename = 'vision-engine.png') {
+            if (!dataUrl) {
+                showToast('Tidak ada gambar untuk dibagikan', 'warning');
+                return;
+            }
+            try {
+                const blob = dataUrlToBlob(dataUrl);
+                const file = new File([blob], filename, { type: blob.type || 'image/png' });
+                if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({
+                        files: [file],
+                        title: 'Vision Engine IO'
+                    });
+                    showToast('Gambar berhasil dibagikan/disimpan!', 'success');
+                    return;
+                }
+                openImageFallbackModal(dataUrl);
+            } catch (err) {
+                if (err?.name === 'AbortError') return;
+                openImageFallbackModal(dataUrl);
+            }
+        }
+
+        function closeImageFallbackModal() {
+            document.getElementById('image-fallback-modal').classList.add('hidden');
+        }
+
+        // Persistent Result History (Max 30 in IndexedDB, fallback to memory)
+        async function addToResultHistory(imageUrl, promptText = '', ratioText = '') {
+            if (!imageUrl) return;
+            const item = {
+                id: Date.now() + Math.floor(Math.random() * 1000),
+                dataUrl: imageUrl,
+                prompt: promptText || document.getElementById('output-terminal')?.value?.trim() || '',
+                ratio: ratioText || state.aspectRatio,
+                timestamp: new Date().toLocaleString('id-ID', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                })
+            };
+
+            state.resultHistory = [item, ...state.resultHistory.filter(u => u.dataUrl !== imageUrl)].slice(0, IDB_CONFIG.MAX_ITEMS);
+            state.selectedHistoryId = item.id;
+            renderResultHistory();
+            await idbSaveHistoryItem(item);
+        }
+
+        function selectHistoryImage(index) {
+            const item = state.resultHistory[index];
+            if (!item) return;
+            state.generatedImageUrl = item.dataUrl;
+            state.selectedHistoryId = item.id;
+
+            const resultSection = document.getElementById('result-section');
+            const imgEl = document.getElementById('result-image');
+            const imgWrapper = document.getElementById('result-image-wrapper');
+            const resultActions = document.getElementById('result-actions');
+
+            resultSection.classList.remove('hidden');
+            imgEl.src = item.dataUrl;
+            imgWrapper.classList.remove('hidden');
+            resultActions.classList.remove('hidden');
+            renderResultHistory();
+        }
+
+        function getSelectedHistoryItem() {
+            if (!state.resultHistory.length) return null;
+            return state.resultHistory.find(i => i.id === state.selectedHistoryId)
+                || state.resultHistory.find(i => i.dataUrl === state.generatedImageUrl)
+                || state.resultHistory[0];
+        }
+
+        function downloadSelectedHistoryItem() {
+            const item = getSelectedHistoryItem();
+            if (!item) return;
+            const filename = `vision-engine-${(item.ratio || '9:16').replace(':', 'x')}-${item.id}.png`;
+            triggerBlobDownload(item.dataUrl, filename);
+        }
+
+        function shareSelectedHistoryItem() {
+            const item = getSelectedHistoryItem();
+            if (!item) return;
+            const filename = `vision-engine-${(item.ratio || '9:16').replace(':', 'x')}-${item.id}.png`;
+            shareOrSaveImage(item.dataUrl, filename);
+        }
+
+        async function deleteSelectedHistoryItem() {
+            const item = getSelectedHistoryItem();
+            if (!item) return;
+
+            state.resultHistory = state.resultHistory.filter(i => i.id !== item.id);
+            await idbDeleteHistoryItem(item.id);
+
+            if (state.resultHistory.length > 0) {
+                const next = state.resultHistory[0];
+                state.selectedHistoryId = next.id;
+                state.generatedImageUrl = next.dataUrl;
+                document.getElementById('result-image').src = next.dataUrl;
+            } else {
+                state.selectedHistoryId = null;
+                state.generatedImageUrl = null;
+                document.getElementById('result-image-wrapper').classList.add('hidden');
+                document.getElementById('result-actions').classList.add('hidden');
+            }
+            renderResultHistory();
+            showToast('Gambar dihapus dari riwayat', 'info');
+        }
+
+        async function saveAllHistoryToGallery() {
+            if (!state.resultHistory.length) {
+                showToast('Belum ada gambar di riwayat', 'warning');
+                return;
+            }
+            try {
+                const files = state.resultHistory.map((item, idx) => {
+                    const blob = dataUrlToBlob(item.dataUrl);
+                    const ext = (blob.type && blob.type.includes('jpeg')) ? 'jpg' : 'png';
+                    return new File([blob], `vision-engine-${idx + 1}-${item.id}.${ext}`, {
+                        type: blob.type || 'image/png'
+                    });
+                });
+
+                if (navigator.share && navigator.canShare && navigator.canShare({ files })) {
+                    await navigator.share({
+                        files,
+                        title: `Vision Engine IO (${files.length} Gambar)`
+                    });
+                    showToast(`${files.length} gambar berhasil dibagikan ke Galeri!`, 'success');
+                    return;
+                }
+                showToast('Browser tidak mendukung share banyak file sekaligus. Membuka pratinjau simpan manual...', 'warning');
+                openImageFallbackModal(state.resultHistory[0].dataUrl);
+            } catch (err) {
+                if (err?.name === 'AbortError') return;
+                showToast(`Gagal membagikan semua gambar: ${err.message}`, 'error');
+            }
+        }
+
+        function requestClearAllHistory() {
+            document.getElementById('clear-history-confirm-bar').classList.remove('hidden');
+        }
+
+        function cancelClearAllHistory() {
+            document.getElementById('clear-history-confirm-bar').classList.add('hidden');
+        }
+
+        async function confirmClearAllHistory() {
+            document.getElementById('clear-history-confirm-bar').classList.add('hidden');
+            state.resultHistory = [];
+            state.selectedHistoryId = null;
+            state.generatedImageUrl = null;
+            state.variationUrls = [];
+            await idbClearAllHistory();
+
+            document.getElementById('result-image-wrapper').classList.add('hidden');
+            document.getElementById('result-variations-wrap').classList.add('hidden');
+            document.getElementById('result-actions').classList.add('hidden');
+            renderResultHistory();
+            showToast('Semua riwayat hasil telah dihapus', 'info');
+        }
+
+        function renderResultHistory() {
+            const wrap = document.getElementById('result-history-wrap');
+            const list = document.getElementById('result-history-list');
+            const count = document.getElementById('result-history-count');
+            const selectedBar = document.getElementById('selected-history-bar');
+
+            if (state.resultHistory.length === 0) {
+                wrap.classList.add('hidden');
+                selectedBar.classList.add('hidden');
+                return;
+            }
+
+            wrap.classList.remove('hidden');
+            count.textContent = `${state.resultHistory.length}/${IDB_CONFIG.MAX_ITEMS}`;
+
+            const activeItem = getSelectedHistoryItem();
+            if (activeItem) {
+                selectedBar.classList.remove('hidden');
+                document.getElementById('selected-history-ratio').textContent = activeItem.ratio || '9:16';
+                document.getElementById('selected-history-time').textContent = activeItem.timestamp || '-';
+                document.getElementById('selected-history-prompt').textContent = activeItem.prompt || '(Tanpa deskripsi prompt)';
+            } else {
+                selectedBar.classList.add('hidden');
+            }
+
+            list.innerHTML = state.resultHistory.map((item, idx) => {
+                const isActive = activeItem && item.id === activeItem.id;
+                return `
+                    <button type="button" onclick="selectHistoryImage(${idx})" title="${escapeHTML(item.timestamp || '')}" class="relative w-14 h-14 rounded-lg overflow-hidden shrink-0 border-2 transition-all ${isActive ? 'border-indigo-400 scale-105' : 'border-zinc-800 opacity-75 hover:opacity-100'}">
+                        <img src="${item.dataUrl}" alt="History ${idx + 1}" class="w-full h-full object-cover">
+                    </button>
+                `;
+            }).join('');
+            refreshIcons();
+        }
+
+        // 3 Variations Selection
+        function selectVariation(index) {
+            const url = state.variationUrls[index];
+            if (!url) return;
+            state.generatedImageUrl = url;
+            const found = state.resultHistory.find(h => h.dataUrl === url);
+            if (found) state.selectedHistoryId = found.id;
+            document.getElementById('result-image').src = url;
+            document.getElementById('result-image-wrapper').classList.remove('hidden');
+            document.getElementById('result-actions').classList.remove('hidden');
+            renderVariationsGrid();
+            renderResultHistory();
+        }
+
+        function renderVariationsGrid() {
+            const wrap = document.getElementById('result-variations-wrap');
+            const grid = document.getElementById('result-variations-grid');
+
+            if (!state.variationUrls.length) {
+                wrap.classList.add('hidden');
+                grid.innerHTML = '';
+                return;
+            }
+
+            wrap.classList.remove('hidden');
+            grid.innerHTML = state.variationUrls.map((url, idx) => {
+                const isSelected = url === state.generatedImageUrl;
+                return `
+                    <button type="button" onclick="selectVariation(${idx})" class="relative group rounded-xl overflow-hidden bg-zinc-950 border-2 aspect-[3/4] transition-all ${isSelected ? 'border-indigo-400 ring-2 ring-indigo-500/40' : 'border-zinc-800 hover:border-zinc-600'}">
+                        <img src="${url}" alt="Variasi ${idx + 1}" class="w-full h-full object-cover">
+                        <span class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-bold text-white">#${idx + 1}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        // Generate Image (1 or 3 variations)
+        async function generateImage(count = 1, bypassValidation = false) {
+            const terminal = document.getElementById('output-terminal');
+            const rawPrompt = terminal.value.trim();
+
+            if (!rawPrompt) {
+                showToast('Output Terminal kosong! Compile atau isi prompt terlebih dahulu.', 'warning');
+                return;
+            }
+
+            // Validate subject configs before generating
+            const { warnings, flaggedIds } = validateSubjectConfigs();
+            renderSubjectThumbnails(flaggedIds);
+
+            if (warnings.length > 0 && !bypassValidation) {
+                state.pendingGenerateCount = count;
+                const valBar = document.getElementById('subject-validation-bar');
+                const valList = document.getElementById('subject-validation-list');
+                valList.innerHTML = warnings.map(w => `<li>${escapeHTML(w)}</li>`).join('');
+                valBar.classList.remove('hidden');
+                valBar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                showToast(warnings[0], 'error');
+                return;
+            }
+
+            document.getElementById('subject-validation-bar').classList.add('hidden');
+
+            const btn = document.getElementById('generate-img-btn');
+            const btnText = document.getElementById('generate-img-btn-text');
+            const btn3 = document.getElementById('generate-3var-btn');
+            const btn3Text = document.getElementById('generate-3var-btn-text');
+            const regenBtn = document.getElementById('regenerate-img-btn');
+            const resultSection = document.getElementById('result-section');
+            const loadingBox = document.getElementById('result-loading');
+            const loadingSub = document.getElementById('result-loading-sub');
+            const imgWrapper = document.getElementById('result-image-wrapper');
+            const imgEl = document.getElementById('result-image');
+            const resultActions = document.getElementById('result-actions');
+            const variationsWrap = document.getElementById('result-variations-wrap');
+
+            const hadPreviousResult = Boolean(state.generatedImageUrl);
+
+            btn.disabled = true;
+            btn3.disabled = true;
+            if (regenBtn) regenBtn.disabled = true;
+            if (count === 3) {
+                btn3Text.textContent = 'GENERATING 3 VARIASI...';
+            } else {
+                btnText.textContent = 'GENERATING IMAGE...';
+            }
+
+            resultSection.classList.remove('hidden');
+            loadingBox.classList.remove('hidden');
+            imgWrapper.classList.add('hidden');
+            variationsWrap.classList.add('hidden');
+            resultActions.classList.add('hidden');
+
+            resultSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+            // Style Lock auto-analysis before generate if reference image exists and style box is empty
+            let styleLockText = document.getElementById('style-lock-input').value.trim();
+            if (state.imageBase64 && !styleLockText && !state.styleLockAnalyzedForRef) {
+                loadingSub.textContent = 'Menganalisis Style Lock foto referensi...';
+                styleLockText = await analyzeReferenceStyle(false);
+            }
+
+            const individuals = state.subjectImages.filter(s => s.gender !== 'Pasangan');
+            const couples = state.subjectImages.filter(s => s.gender === 'Pasangan');
+            const hasSubjectPhotos = state.subjectImages.length > 0;
+            const hasReferenceImage = Boolean(state.imageBase64);
+            const hasExtractedBg = Boolean(state.activeBackgroundVisual);
+            const hasExtractedOutfit = Boolean(state.activeOutfitVisual);
+            const hasAnyVisualInput = hasSubjectPhotos || hasReferenceImage || hasExtractedBg || hasExtractedOutfit;
+            const strictFaceLock = document.getElementById('strict-face-lock-toggle').checked;
+            const removeSunglasses = document.getElementById('remove-sunglasses-toggle').checked;
+
+            let basePrompt = `${rawPrompt}\n\n[Target Aspect Ratio: ${state.aspectRatio}]`;
+
+            if (styleLockText) {
+                basePrompt += `\n[Style Lock (${getStyleStrengthDescriptor()}): ${styleLockText}]`;
+            }
+
+            if (individuals.length > 0) {
+                const subjectMapping = individuals.map((img, i) => {
+                    const g = img.gender === 'Wanita' ? 'woman in hijab' : 'man';
+                    const p = { 'Kiri': 'left', 'Kanan': 'right', 'Tengah': 'center' }[img.position] || (img.gender === 'Wanita' ? 'right' : 'left');
+                    return `Subject ${i + 1} (${g}, position ${p})`;
+                }).join('; ');
+                basePrompt += `\nSubjects placement: ${subjectMapping}.`;
+            }
+
+            if (couples.length > 0) {
+                basePrompt += `\nUse the Couple reference photo strictly for relative height difference, body proportions, and natural posture together between the two people.`;
+            }
+
+            if (strictFaceLock && hasSubjectPhotos) {
+                basePrompt += `\nThe final image must show exactly the number of people in the reference. Replace each person in the reference with the matching subject. Each face must exactly match its own subject photo: face shape, eyes, eyebrows, nose, lips, skin tone, hairstyle, glasses, hijab. Do not mix or swap faces. Do not beautify, slim or age the faces. Keep natural skin texture. If a face does not match, regenerate it to match the subject photo.`;
+            }
+
+            if (removeSunglasses) {
+                basePrompt += `\nRemove sunglasses from everyone so eyes are clearly visible. Keep the man's regular black-framed glasses if his subject photo has them.`;
+            }
+
+            if (hasExtractedBg) {
+                basePrompt += `\nPlace the subject(s) inside the exact empty background environment shown in the Background reference image, matching its lighting, floor, walls, and perspective.`;
+            }
+            if (hasExtractedOutfit) {
+                basePrompt += `\nDress the subject(s) in the exact clothing/outfit shown in the Outfit reference image.`;
+            }
+            if (hasReferenceImage) {
+                basePrompt += hasSubjectPhotos
+                    ? `\nUse Image 1 (STYLE, POSE AND COMPOSITION REFERENCE) to copy color grading, lighting, camera angle, pose, outfit style, and framing while keeping each uploaded subject's exact identity.`
+                    : `\nUse Image 1 (STYLE, POSE AND COMPOSITION REFERENCE) for style, pose, lighting, and visual composition.`;
+            }
+
+            const variationDirectives = [
+                'Variation 1 (Seed A): Faithful framing, natural eye contact, balanced shadows and highlights.',
+                'Variation 2 (Seed B): Subtle camera focal shift, micro-head tilt and candid relaxed expression while preserving exact facial geometry and positions.',
+                'Variation 3 (Seed C): Slight ambient light depth nuance and natural body posture micro-adjustment while preserving exact facial geometry and positions.'
+            ];
+            const baseSeed = Math.floor(Math.random() * 1000000);
+
+            const generateSingle = async (idx) => {
+                const seedVal = baseSeed + idx * 7919;
+                const promptForRun = count > 1
+                    ? `${basePrompt}\n${variationDirectives[idx] || ''}`
+                    : basePrompt;
+                if (hasAnyVisualInput) {
+                    return await generateWithGeminiFlashImage(promptForRun, true, seedVal);
+                } else {
+                    return await generateTextToImage(promptForRun, seedVal);
+                }
+            };
+
+            try {
+                if (count === 3) {
+                    loadingSub.textContent = 'Merender 3 variasi dengan seed berbeda...';
+                    const results = await Promise.allSettled([
+                        generateSingle(0),
+                        generateSingle(1),
+                        generateSingle(2)
+                    ]);
+                    const successfulUrls = results
+                        .filter(r => r.status === 'fulfilled' && r.value)
+                        .map(r => r.value);
+
+                    if (successfulUrls.length === 0) {
+                        const firstErr = results.find(r => r.status === 'rejected')?.reason;
+                        throw firstErr || new Error('Semua variasi gagal di-generate');
+                    }
+
+                    state.variationUrls = successfulUrls;
+                    state.generatedImageUrl = successfulUrls[0];
+                    imgEl.src = successfulUrls[0];
+                    for (let i = successfulUrls.length - 1; i >= 0; i--) {
+                        await addToResultHistory(successfulUrls[i], rawPrompt, state.aspectRatio);
+                    }
+
+                    loadingBox.classList.add('hidden');
+                    renderVariationsGrid();
+                    imgWrapper.classList.remove('hidden');
+                    resultActions.classList.remove('hidden');
+                    showToast(`${successfulUrls.length} variasi berhasil di-generate!`, 'success');
+                } else {
+                    loadingSub.textContent = hasAnyVisualInput
+                        ? 'Merender gambar dengan kunci wajah & referensi...'
+                        : 'Merender gambar...';
+                    const imageUrl = await generateSingle(0);
+                    state.variationUrls = [];
+                    state.generatedImageUrl = imageUrl;
+                    imgEl.src = imageUrl;
+                    await addToResultHistory(imageUrl, rawPrompt, state.aspectRatio);
+
+                    loadingBox.classList.add('hidden');
+                    variationsWrap.classList.add('hidden');
+                    imgWrapper.classList.remove('hidden');
+                    resultActions.classList.remove('hidden');
+                    showToast('Gambar berhasil di-generate!', 'success');
+                }
+            } catch (err) {
+                loadingBox.classList.add('hidden');
+                // Keep previous result visible if it exists
+                if (hadPreviousResult && state.generatedImageUrl) {
+                    imgEl.src = state.generatedImageUrl;
+                    imgWrapper.classList.remove('hidden');
+                    resultActions.classList.remove('hidden');
+                    if (state.variationUrls.length > 0) renderVariationsGrid();
+                } else {
+                    resultSection.classList.add('hidden');
+                }
+                showToast(`Generate Image gagal: ${err.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn3.disabled = false;
+                if (regenBtn) regenBtn.disabled = false;
+                btnText.textContent = 'GENERATE IMAGE';
+                btn3Text.textContent = 'GENERATE 3 VARIASI';
+            }
+        }
+
+        // Download Generated Image
+        function downloadGeneratedImage() {
+            if (!state.generatedImageUrl) {
+                showToast('Belum ada gambar hasil generate', 'warning');
+                return;
+            }
+            const filename = `vision-engine-${state.aspectRatio.replace(':', 'x')}-${Date.now()}.png`;
+            triggerBlobDownload(state.generatedImageUrl, filename);
+        }
+
+        function shareCurrentGeneratedImage() {
+            if (!state.generatedImageUrl) {
+                showToast('Belum ada gambar hasil generate', 'warning');
+                return;
+            }
+            const filename = `vision-engine-${state.aspectRatio.replace(':', 'x')}-${Date.now()}.png`;
+            shareOrSaveImage(state.generatedImageUrl, filename);
+        }
+
+        // Setup Drag & Drop and Restore Persistent IndexedDB State on Startup
+        (function initApp() {
+            const dropZone = document.getElementById('drop-zone');
+            if (dropZone) {
+                ['dragenter', 'dragover'].forEach(evtName => {
+                    dropZone.addEventListener(evtName, (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        dropZone.classList.add('border-indigo-500', 'bg-indigo-950/20');
+                    });
+                });
+
+                ['dragleave', 'drop'].forEach(evtName => {
+                    dropZone.addEventListener(evtName, (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        dropZone.classList.remove('border-indigo-500', 'bg-indigo-950/20');
+                    });
+                });
+
+                dropZone.addEventListener('drop', (e) => {
+                    const file = e.dataTransfer?.files?.[0];
+                    if (file) processReferenceFile(file);
+                });
+            }
+
+            // Auto-save workspace inputs on change
+            ['output-terminal', 'context-input', 'location-input'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.addEventListener('input', scheduleSaveWorkspaceState);
+                }
+            });
+
+            updateLibraryCount();
+
+            // Load persisted workspace state & 30 history items from IndexedDB
+            (async () => {
+                const savedState = await idbLoadWorkspaceState();
+                if (savedState) {
+                    if (typeof savedState.prompt === 'string' && savedState.prompt.trim()) {
+                        document.getElementById('output-terminal').value = savedState.prompt;
+                    }
+                    if (typeof savedState.context === 'string') {
+                        document.getElementById('context-input').value = savedState.context;
+                    }
+                    if (typeof savedState.location === 'string') {
+                        document.getElementById('location-input').value = savedState.location;
+                    }
+                    if (savedState.ratio) {
+                        setAspectRatio(savedState.ratio);
+                    }
+                }
+
+                const historyItems = await idbGetAllHistory();
+                if (historyItems.length > 0) {
+                    state.resultHistory = historyItems;
+                    state.selectedHistoryId = historyItems[0].id;
+                    state.generatedImageUrl = historyItems[0].dataUrl;
+
+                    document.getElementById('result-section').classList.remove('hidden');
+                    document.getElementById('result-image').src = historyItems[0].dataUrl;
+                    document.getElementById('result-image-wrapper').classList.remove('hidden');
+                    document.getElementById('result-actions').classList.remove('hidden');
+                    renderResultHistory();
+                }
+            })();
+        })();
+
+        function clearImage() {
+            state.imageBase64 = null;
+            state.imageMimeType = null;
+            state.styleLockAnalyzedForRef = false;
+            state.extractedVisual = null;
+            state.activeBackgroundVisual = null;
+            state.activeOutfitVisual = null;
+            document.getElementById('image-input').value = '';
+            document.getElementById('image-preview').classList.add('hidden');
+            document.getElementById('upload-placeholder').classList.remove('hidden');
+            document.getElementById('change-image-overlay').classList.add('hidden');
+            document.getElementById('clear-image-btn').classList.add('hidden');
+            document.getElementById('extractor-result-box').classList.add('hidden');
+            document.getElementById('extractor-image-box').classList.add('hidden');
+            renderActiveVisualBadges();
+            showToast('Gambar referensi dihapus', 'info');
+        }
+
+        // Active Background & Outfit Badges with Detach (X) button
+        function renderActiveVisualBadges() {
+            const container = document.getElementById('active-visual-badges');
+            const bgBadge = document.getElementById('badge-bg-active');
+            const outfitBadge = document.getElementById('badge-outfit-active');
+
+            const hasBg = Boolean(state.activeBackgroundVisual);
+            const hasOutfit = Boolean(state.activeOutfitVisual);
+
+            bgBadge.classList.toggle('hidden', !hasBg);
+            outfitBadge.classList.toggle('hidden', !hasOutfit);
+            container.classList.toggle('hidden', !hasBg && !hasOutfit);
+            refreshIcons();
+        }
+
+        function detachActiveVisual(type) {
+            if (type === 'BACKGROUND') {
+                state.activeBackgroundVisual = null;
+                showToast('Background dilepas dari Generate Image', 'info');
+            } else if (type === 'OUTFIT') {
+                state.activeOutfitVisual = null;
+                showToast('Outfit dilepas dari Generate Image', 'info');
+            }
+            renderActiveVisualBadges();
+        }
+
+        // Generate visual extraction image (BACKGROUND or OUTFIT)
+        async function extractVisualImage(type) {
+            const imgBox = document.getElementById('extractor-image-box');
+            const imgBadge = document.getElementById('extractor-img-badge');
+            const skeleton = document.getElementById('extractor-img-skeleton');
+            const loadingText = document.getElementById('extractor-img-loading-text');
+            const previewWrap = document.getElementById('extractor-img-preview-wrap');
+            const previewEl = document.getElementById('extractor-img-preview');
+            const useBtn = document.getElementById('extractor-img-use-btn');
+            const useLabel = document.getElementById('extractor-img-use-label');
+            const dlBtn = document.getElementById('extractor-img-download-btn');
+            const shareBtn = document.getElementById('extractor-img-share-btn');
+
+            imgBox.classList.remove('hidden');
+            skeleton.classList.remove('hidden');
+            previewWrap.classList.add('hidden');
+            useBtn.classList.add('hidden');
+            dlBtn.classList.add('hidden');
+            shareBtn.classList.add('hidden');
+
+            if (type === 'BACKGROUND') {
+                imgBadge.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300';
+                imgBadge.textContent = 'CLEAN BACKGROUND';
+                loadingText.textContent = 'Menghapus subjek & merekonstruksi latar kosong...';
+                useLabel.textContent = 'Pakai sebagai Background';
+            } else {
+                imgBadge.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-purple-500/20 text-purple-300';
+                imgBadge.textContent = 'FLAT LAY OUTFIT';
+                loadingText.textContent = 'Mengekstrak pakaian menjadi flat lay tanpa model...';
+                useLabel.textContent = 'Pakai sebagai Outfit';
+            }
+
+            const visualPrompts = {
+                'BACKGROUND': 'Remove all people completely and reconstruct the empty background. Keep the same lighting, perspective, lens distortion, and atmosphere. No people.',
+                'OUTFIT': 'Extract only the complete outfit, clothing items, and worn accessories from the person in this photo and present them neatly arranged as a clean studio flat lay photography on a neutral light-gray surface. Show only the clothes and accessories, completely no person, no body parts, no mannequin.'
+            };
+
+            try {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.IMAGE_EDIT}:generateContent?key=${apiKey}`;
+                const payload = {
+                    contents: [{
+                        role: 'user',
+                        parts: [
+                            { text: visualPrompts[type] },
+                            {
+                                inlineData: {
+                                    mimeType: state.imageMimeType || 'image/jpeg',
+                                    data: state.imageBase64
+                                }
+                            }
+                        ]
+                    }],
+                    generationConfig: {
+                        responseModalities: ['TEXT', 'IMAGE']
+                    }
+                };
+
+                const data = await fetchWithBackoff(url, payload);
+                const candidateParts = data?.candidates?.[0]?.content?.parts || [];
+                const imagePart = candidateParts.find(p => p.inlineData && p.inlineData.data);
+
+                if (!imagePart) {
+                    const blockReason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
+                    throw new Error(`Model gambar tidak mengembalikan inlineData${blockReason ? ` (${blockReason})` : ''}`);
+                }
+
+                const mime = imagePart.inlineData.mimeType || 'image/png';
+                const base64 = imagePart.inlineData.data;
+                const dataUrl = `data:${mime};base64,${base64}`;
+
+                state.extractedVisual = { type, dataUrl, base64, mimeType: mime };
+                previewEl.src = dataUrl;
+                skeleton.classList.add('hidden');
+                previewWrap.classList.remove('hidden');
+                useBtn.classList.remove('hidden');
+                dlBtn.classList.remove('hidden');
+                shareBtn.classList.remove('hidden');
+                refreshIcons();
+                showToast(`Gambar ${type} berhasil dibuat!`, 'success');
+            } catch (err) {
+                skeleton.classList.add('hidden');
+                imgBox.classList.add('hidden');
+                showToast(`Gagal membuat gambar ${type}: ${err.message}`, 'error');
+            }
+        }
+
+        function closeExtractorImageBox() {
+            document.getElementById('extractor-image-box').classList.add('hidden');
+        }
+
+        function downloadExtractedImage() {
+            if (!state.extractedVisual?.dataUrl) {
+                showToast('Belum ada gambar hasil ekstraksi untuk diunduh', 'warning');
+                return;
+            }
+            const filename = `extracted-${state.extractedVisual.type.toLowerCase()}-${Date.now()}.png`;
+            triggerBlobDownload(state.extractedVisual.dataUrl, filename);
+        }
+
+        function useExtractedImageForGeneration() {
+            if (!state.extractedVisual) return;
+            const { type, base64, mimeType, dataUrl } = state.extractedVisual;
+
+            if (type === 'BACKGROUND') {
+                state.activeBackgroundVisual = { base64, mimeType, dataUrl };
+                if (state.lastExtractedText) {
+                    document.getElementById('location-input').value = state.lastExtractedText.slice(0, 120);
+                }
+                renderActiveVisualBadges();
+                showToast('Gambar Background terpasang untuk Generate Image!', 'success');
+            } else if (type === 'OUTFIT') {
+                state.activeOutfitVisual = { base64, mimeType, dataUrl };
+                setOutfitSynthesis('Keep Look');
+                if (state.lastExtractedText) {
+                    const contextEl = document.getElementById('context-input');
+                    contextEl.value = contextEl.value
+                        ? `${contextEl.value.trim()}, wearing ${state.lastExtractedText}`
+                        : `Wearing ${state.lastExtractedText}`;
+                }
+                renderActiveVisualBadges();
+                showToast('Gambar Outfit terpasang untuk Generate Image!', 'success');
+            }
+        }
+
+        // One-Tap Theme Presets
+        const CONTEXT_PRESETS = {
+            'Studio Prewedding': 'Minimalist luxury indoor photo studio with soft diffused key light, subtle warm rim lighting, clean architectural backdrop, timeless romantic editorial mood, poised natural elegance.',
+            'Outdoor Golden Hour': 'Warm late-afternoon golden hour sunlight casting soft amber rim light and long natural shadows, gentle breeze, dreamy sunlit atmosphere, candid outdoor warmth.',
+            'Cafe Candid': 'Cozy aesthetic artisan coffee shop interior, warm tungsten pendant lights mixed with soft window daylight, relaxed candid conversational moment, authentic lifestyle vibe.',
+            'Street Film': 'Candid urban street photography captured on 35mm analog film, natural city ambient lighting, subtle halation, organic film grain, effortless off-guard motion and gritty realism.'
+        };
+
+        function applyContextPreset(presetName) {
+            const presetText = CONTEXT_PRESETS[presetName];
+            if (!presetText) return;
+            document.getElementById('context-input').value = presetText;
+            scheduleSaveWorkspaceState();
+            showToast(`Preset "${presetName}" diterapkan!`, 'success');
+        }
+
+        // Auto-Fill Context from Reference Photo
+        async function autoFillContext() {
+            if (!state.imageBase64) {
+                showToast('Upload foto referensi terlebih dahulu untuk Auto-Fill!', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('btn-auto-fill-context');
+            const origHTML = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-3 h-3 animate-spin"></i> Filling...`;
+            refreshIcons();
+
+            try {
+                const parts = [
+                    {
+                        text: 'Describe the mood, atmosphere, lighting vibe, weather/environment feel, and candid action in this photo in 1 to 2 concise descriptive sentences in English for an image generation context field.'
+                    },
+                    {
+                        inlineData: {
+                            mimeType: state.imageMimeType || 'image/jpeg',
+                            data: state.imageBase64
+                        }
+                    }
+                ];
+                const generatedContext = await callGeminiAPI(parts);
+                const contextEl = document.getElementById('context-input');
+
+                if (contextEl.value.trim()) {
+                    state.pendingAutoFillText = generatedContext;
+                    document.getElementById('autofill-choice-bar').classList.remove('hidden');
+                } else {
+                    contextEl.value = generatedContext;
+                    scheduleSaveWorkspaceState();
+                    showToast('Context berhasil diisi otomatis!', 'success');
+                }
+            } catch (err) {
+                showToast(`Auto-Fill gagal: ${err.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHTML;
+                refreshIcons();
+            }
+        }
+
+        function confirmAutoFillChoice(action) {
+            const contextEl = document.getElementById('context-input');
+            const bar = document.getElementById('autofill-choice-bar');
+            if (state.pendingAutoFillText) {
+                if (action === 'replace') {
+                    contextEl.value = state.pendingAutoFillText;
+                    showToast('Context diganti!', 'success');
+                } else {
+                    contextEl.value = `${contextEl.value.trim()} ${state.pendingAutoFillText}`;
+                    showToast('Context ditambahkan!', 'success');
+                }
+                scheduleSaveWorkspaceState();
+            }
+            state.pendingAutoFillText = '';
+            bar.classList.add('hidden');
+        }
+
+        function cancelAutoFillChoice() {
+            state.pendingAutoFillText = '';
+            document.getElementById('autofill-choice-bar').classList.add('hidden');
+        }
+
+        // AI Extractors (Outfit, Background, Design)
+        async function extractAttribute(type) {
+            if (!state.imageBase64) {
+                showToast('Upload gambar referensi terlebih dahulu!', 'warning');
+                return;
+            }
+
+            const resultBox = document.getElementById('extractor-result-box');
+            const resultText = document.getElementById('extractor-text');
+            const badge = document.getElementById('extractor-badge');
+
+            resultBox.classList.remove('hidden');
+            resultBox.classList.add('loading-pulse');
+            badge.textContent = `EXTRACTING ${type}...`;
+            resultText.textContent = 'Menganalisis detail visual menggunakan Vision Engine...';
+
+            if (type === 'BACKGROUND' || type === 'OUTFIT') {
+                extractVisualImage(type);
+            } else {
+                document.getElementById('extractor-image-box').classList.add('hidden');
+            }
+
+            const prompts = {
+                'OUTFIT': 'Describe ONLY the clothing, outfit, fabric texture, fit, colors, and accessories worn by the subject in detail for an AI image generation prompt. Keep it concise, descriptive, and in English. Do not describe the face or background.',
+                'BACKGROUND': 'Describe ONLY the background environment, setting, architecture, lighting sources, and atmosphere of this image in detail for an AI image generation prompt. Keep it concise, descriptive, and in English. Do not describe the person.',
+                'DESIGN': 'Analyze the visual composition, camera angle, lens perspective, color grading, lighting mood, and photographic style of this image for an AI prompt. Keep it concise and in English.'
+            };
+
+            try {
+                const parts = [
+                    { text: prompts[type] },
+                    { inlineData: { mimeType: state.imageMimeType || 'image/jpeg', data: state.imageBase64 } }
+                ];
+                const extracted = await callGeminiAPI(parts);
+                state.lastExtractedText = extracted;
+                badge.textContent = `${type} EXTRACTED`;
+                resultText.textContent = extracted;
+                showToast(`Ekstraksi ${type} selesai!`, 'success');
+            } catch (error) {
+                badge.textContent = 'ERROR';
+                resultText.textContent = `Gagal mengekstrak atribut gambar (${error.message || 'Unknown Error'})`;
+                showToast(`Error: ${error.message || 'Gagal menghubungi Vision Engine'}`, 'error');
+            } finally {
+                resultBox.classList.remove('loading-pulse');
+            }
+        }
+
+        function copyExtractedText() {
+            const text = document.getElementById('extractor-text').textContent.trim();
+            if (!text) return;
+            copyTextToClipboard(text);
+        }
+
+        function openTextCopyFallbackModal(text) {
+            const modal = document.getElementById('text-copy-fallback-modal');
+            const ta = document.getElementById('fallback-copy-textarea');
+            ta.value = text;
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                ta.focus();
+                ta.select();
+            }, 50);
+        }
+
+        function closeTextCopyFallbackModal() {
+            document.getElementById('text-copy-fallback-modal').classList.add('hidden');
+        }
+
+        async function copyTextToClipboard(text, successMsg = 'Tersalin!') {
+            if (!text) {
+                showToast('Teks kosong, tidak ada yang disalin', 'warning');
+                return;
+            }
+
+            // 1. Try modern navigator.clipboard.writeText
+            try {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                    await navigator.clipboard.writeText(text);
+                    showToast(successMsg, 'success');
+                    return;
+                }
+            } catch (_) {
+                // Fallback to execCommand below
+            }
+
+            // 2. Fallback to textarea + document.execCommand('copy')
+            let execSuccess = false;
+            let lastErr = null;
+            const temp = document.createElement('textarea');
+            temp.value = text;
+            temp.setAttribute('readonly', '');
+            temp.style.position = 'fixed';
+            temp.style.top = '0';
+            temp.style.left = '-9999px';
+            document.body.appendChild(temp);
+            temp.focus();
+            temp.select();
+            try {
+                execSuccess = document.execCommand('copy');
+            } catch (err) {
+                lastErr = err;
+                execSuccess = false;
+            }
+            document.body.removeChild(temp);
+
+            if (execSuccess) {
+                showToast(successMsg, 'success');
+                return;
+            }
+
+            // 3. Final fallback: selectable modal with "Tekan lama lalu Salin"
+            if (lastErr?.message) {
+                showToast(`Gagal salin otomatis: ${lastErr.message}`, 'error');
+            }
+            openTextCopyFallbackModal(text);
+        }
+
+        function buildCompletePromptBundle() {
+            const rawPrompt = document.getElementById('output-terminal').value.trim();
+            const locationVal = document.getElementById('location-input').value.trim();
+            const contextVal = document.getElementById('context-input').value.trim();
+            const styleLockVal = document.getElementById('style-lock-input').value.trim();
+            const strictFaceLock = document.getElementById('strict-face-lock-toggle').checked;
+            const removeSunglasses = document.getElementById('remove-sunglasses-toggle').checked;
+
+            const sections = [];
+
+            if (rawPrompt) {
+                sections.push(rawPrompt);
+            }
+
+            sections.push(`=== ARCHITECTURE PARAMETERS ===\nAspect Ratio: ${state.aspectRatio}\nEngine Mode: ${state.engineMode}\nOutfit Synthesis: ${state.outfitSynthesis}`);
+
+            const envLines = [];
+            if (locationVal) envLines.push(`Location Vector: ${locationVal}`);
+            if (contextVal) envLines.push(`Add More Context: ${contextVal}`);
+            if (envLines.length > 0) {
+                sections.push(`=== ENVIRONMENT & CONTEXT ===\n${envLines.join('\n')}`);
+            }
+
+            if (styleLockVal) {
+                sections.push(`=== STYLE LOCK (${getStyleStrengthDescriptor()}) ===\n${styleLockVal}`);
+            }
+
+            if (state.subjectImages.length > 0 || strictFaceLock) {
+                const subjectLines = [];
+                if (state.subjectImages.length > 0) {
+                    const posMap = { 'Kiri': 'left', 'Kanan': 'right', 'Tengah': 'center' };
+                    state.subjectImages.forEach((img, idx) => {
+                        if (img.gender === 'Pasangan') {
+                            subjectLines.push(`Subject ${idx + 1}: Pasangan (2 orang) — Couple reference for relative height & body proportions`);
+                        } else {
+                            const gEn = img.gender === 'Wanita' ? 'woman in hijab' : 'man';
+                            const pEn = posMap[img.position] || (img.gender === 'Wanita' ? 'right' : 'left');
+                            subjectLines.push(`Subject ${idx + 1}: ${img.gender} (${gEn}), Posisi ${img.position} (position ${pEn})`);
+                        }
+                    });
+                }
+                if (strictFaceLock) {
+                    subjectLines.push('Face Lock Instruction: The final image must show exactly the number of people in the reference. Replace each person in the reference with the matching subject. Each face must exactly match its own subject photo: face shape, eyes, eyebrows, nose, lips, skin tone, hairstyle, glasses, hijab. Do not mix or swap faces. Do not beautify, slim or age the faces. Keep natural skin texture.');
+                }
+                sections.push(`=== SUBJECTS & FACE LOCK ===\n${subjectLines.join('\n')}`);
+            }
+
+            if (removeSunglasses) {
+                sections.push(`=== EYE VISIBILITY ===\nRemove sunglasses from everyone so eyes are clearly visible. Keep the man's regular black-framed glasses if his subject photo has them.`);
+            }
+
+            return sections.join('\n\n');
+        }
+
+        function copyFullPrompt() {
+            const rawPrompt = document.getElementById('output-terminal').value.trim();
+            if (!rawPrompt) {
+                showToast('Output Terminal masih kosong!', 'warning');
+                return;
+            }
+            const fullText = buildCompletePromptBundle();
+            copyTextToClipboard(fullText, 'Tersalin!');
+        }
+
+        function toggleExternalFormatBar(forceState = null) {
+            const bar = document.getElementById('external-format-bar');
+            if (forceState === false) {
+                bar.classList.add('hidden');
+            } else {
+                bar.classList.toggle('hidden');
+                refreshIcons();
+            }
+        }
+
+        function copyFormattedPrompt(platform) {
+            const rawPrompt = document.getElementById('output-terminal').value.trim();
+            if (!rawPrompt) {
+                showToast('Output Terminal masih kosong!', 'warning');
+                return;
+            }
+
+            const locationVal = document.getElementById('location-input').value.trim();
+            const contextVal = document.getElementById('context-input').value.trim();
+            const styleLockVal = document.getElementById('style-lock-input').value.trim();
+            const strictFaceLock = document.getElementById('strict-face-lock-toggle').checked;
+            const removeSunglasses = document.getElementById('remove-sunglasses-toggle').checked;
+
+            // Clean body text without header lines for natural / single-paragraph blending
+            const cleanedBody = rawPrompt
+                .replace(/^Subject:.*$/gim, '')
+                .replace(/^Aspect Ratio:.*$/gim, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+
+            let formattedText = '';
+
+            if (platform === 'chatgpt') {
+                const sentences = [
+                    'Create an image based on the following description. Use my uploaded photos as the faces of the people.'
+                ];
+                if (cleanedBody) sentences.push(cleanedBody);
+                if (locationVal) sentences.push(`Set the location in ${locationVal}.`);
+                if (contextVal) sentences.push(`Atmosphere and context: ${contextVal}.`);
+                if (styleLockVal) sentences.push(`Apply this photographic style and color grading (${getStyleStrengthDescriptor()}): ${styleLockVal}.`);
+
+                if (state.subjectImages.length > 0) {
+                    const posMap = { 'Kiri': 'on the left', 'Kanan': 'on the right', 'Tengah': 'in the center' };
+                    const subDescriptions = state.subjectImages.map((img, idx) => {
+                        if (img.gender === 'Pasangan') {
+                            return `Subject ${idx + 1} (couple reference for relative height and proportions)`;
+                        }
+                        const gEn = img.gender === 'Wanita' ? 'woman' : 'man';
+                        const pEn = posMap[img.position] || '';
+                        return `Subject ${idx + 1} (${gEn} positioned ${pEn})`;
+                    });
+                    sentences.push(`Place the subjects as follows: ${subDescriptions.join(', ')}.`);
+                }
+
+                if (strictFaceLock) {
+                    sentences.push('Strictly preserve each person’s exact facial identity, features, skin texture, and natural proportions from their uploaded photo without beautifying or swapping faces.');
+                }
+                if (removeSunglasses) {
+                    sentences.push('Remove any sunglasses so everyone’s eyes are clearly visible, while keeping regular clear-lens glasses if worn in the subject photo.');
+                }
+                sentences.push(`Render in ${state.aspectRatio} aspect ratio with ${state.engineMode.toLowerCase()} realism and ${state.outfitSynthesis.toLowerCase()} wardrobe consistency.`);
+
+                formattedText = sentences.join(' ');
+            } else {
+                // Midjourney / Flux: concise single paragraph + --ar parameter
+                const parts = [];
+                if (cleanedBody) parts.push(cleanedBody);
+                if (locationVal) parts.push(locationVal);
+                if (contextVal) parts.push(contextVal);
+                if (styleLockVal) parts.push(styleLockVal);
+                if (state.engineMode === 'IPHONE LOOK') {
+                    parts.push('raw candid iPhone photography, natural skin texture, authentic unedited optics');
+                }
+                if (removeSunglasses) {
+                    parts.push('no sunglasses, eyes clearly visible');
+                }
+                const singleParagraph = parts
+                    .join(', ')
+                    .replace(/\.\s*,/g, ',')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+
+                formattedText = `${singleParagraph} --ar ${state.aspectRatio}`;
+            }
+
+            toggleExternalFormatBar(false);
+            copyTextToClipboard(formattedText, 'Tersalin!');
+        }
+
+        async function shareFullPromptText() {
+            const rawPrompt = document.getElementById('output-terminal').value.trim();
+            if (!rawPrompt) {
+                showToast('Output Terminal masih kosong!', 'warning');
+                return;
+            }
+
+            const fullText = buildCompletePromptBundle();
+            try {
+                if (navigator.share && typeof navigator.share === 'function') {
+                    await navigator.share({
+                        title: 'Ultimate Prompt Generator — Vision Engine IO',
+                        text: fullText
+                    });
+                    showToast('Teks berhasil dibagikan!', 'success');
+                    return;
+                }
+                // Fallback if Web Share API is unavailable on desktop/webview
+                await copyTextToClipboard(fullText, 'Tersalin!');
+            } catch (err) {
+                if (err?.name === 'AbortError') return;
+                showToast(`Gagal membagikan teks: ${err.message}`, 'error');
+            }
+        }
+
+        // Auto-Detect Location Vector
+        async function autoDetectLocation() {
+            if (!state.imageBase64) {
+                showToast('Upload foto referensi terlebih dahulu untuk Auto-Detect!', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('auto-detect-btn');
+            const locInput = document.getElementById('location-input');
+            const origHTML = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Detecting...`;
+            refreshIcons();
+
+            try {
+                const parts = [
+                    {
+                        text: 'Identify the exact setting, location type, architectural style, and geographic vibe of this photo in 3 to 7 words in English (e.g., "Warm minimalist wooden coffee shop, Tokyo" or "Neon-lit rainy cyberpunk street alley"). Output ONLY the location phrase.'
+                    },
+                    {
+                        inlineData: {
+                            mimeType: state.imageMimeType || 'image/jpeg',
+                            data: state.imageBase64
+                        }
+                    }
+                ];
+                const detectedLoc = await callGeminiAPI(parts);
+                locInput.value = detectedLoc.replace(/^["']|["']$/g, '');
+                scheduleSaveWorkspaceState();
+                showToast('Location Vector terdeteksi!', 'success');
+            } catch (err) {
+                showToast(`Auto-Detect gagal: ${err.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHTML;
+                refreshIcons();
+            }
+        }
+
+        // Compile Architecture
+        async function compileArchitecture() {
+            const btn = document.getElementById('compile-btn');
+            const btnText = document.getElementById('compile-btn-text');
+            const terminal = document.getElementById('output-terminal');
+
+            const locationVal = document.getElementById('location-input').value.trim();
+            const contextVal = document.getElementById('context-input').value.trim();
+            const hyperRealism = document.getElementById('hyper-realism-toggle').checked;
+            const styleLockVal = document.getElementById('style-lock-input').value.trim();
+
+            if (!state.imageBase64 && !locationVal && !contextVal) {
+                showToast('Upload gambar referensi atau isi Location / Context terlebih dahulu!', 'warning');
+                return;
+            }
+
+            const origText = btnText.textContent;
+            btn.disabled = true;
+            btnText.textContent = 'COMPILING ARCHITECTURE...';
+
+            try {
+                const systemPrompt = `You are Vision Engine IO, an elite AI photographic prompt architect. Compile a structured, ultra-detailed image generation prompt.
+Format the output cleanly starting with:
+Subject: [concise subject description]
+Aspect Ratio: ${state.aspectRatio}
+
+Followed by 1-2 rich, cohesive descriptive paragraphs covering camera angle, framing, lighting, textures, wardrobe, setting, and optics.
+Rules:
+- Engine Mode: ${state.engineMode} (${state.engineMode === 'IPHONE LOOK' ? 'authentic raw candid smartphone photography, natural unedited sensor look, slight handheld framing, realistic dynamic range' : 'high-precision cinematic photographic composition'}).
+- Outfit Synthesis: ${state.outfitSynthesis} (${state.outfitSynthesis === 'Keep Look' ? 'preserve the exact clothing style and details from reference' : 'adapt wardrobe naturally to fit the scene'}).
+- Hyper-Realism Engine: ${hyperRealism ? 'ENABLED (abolish plastic AI skin, enforce natural skin pores, micro-textures, authentic lens optics, natural shadow falloff, raw filmic realism)' : 'STANDARD'}.
+- Output ONLY the final compiled prompt text in English without markdown code fences or extra commentary.`;
+
+                const userParts = [];
+                let instruction = `Compile the full prompt architecture.\nTarget Aspect Ratio: ${state.aspectRatio}\n`;
+                if (locationVal) instruction += `Location Vector: ${locationVal}\n`;
+                if (contextVal) instruction += `Additional Context & Mood: ${contextVal}\n`;
+                if (styleLockVal) instruction += `Style Lock Optics & Grading: ${styleLockVal}\n`;
+                if (state.lastExtractedText) instruction += `Extracted Reference Notes: ${state.lastExtractedText}\n`;
+                if (state.subjectImages.length > 0) {
+                    const subjDesc = state.subjectImages.map((s, idx) => `Subject ${idx + 1} (${s.gender}, ${s.position})`).join(', ');
+                    instruction += `Subjects to feature: ${subjDesc}\n`;
+                }
+
+                userParts.push({ text: instruction });
+
+                if (state.imageBase64) {
+                    userParts.push({
+                        inlineData: {
+                            mimeType: state.imageMimeType || 'image/jpeg',
+                            data: state.imageBase64
+                        }
+                    });
+                }
+
+                const compiled = await callGeminiAPI(userParts, systemPrompt);
+                terminal.value = compiled;
+                scheduleSaveWorkspaceState();
+                showToast('Prompt Architecture berhasil dikompilasi!', 'success');
+            } catch (err) {
+                showToast(`Compile gagal: ${err.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btnText.textContent = origText;
+            }
+        }
+
+        // Summarize Output Terminal
+        async function summarizeOutput() {
+            const terminal = document.getElementById('output-terminal');
+            const currentText = terminal.value.trim();
+            if (!currentText) {
+                showToast('Output Terminal masih kosong!', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('summarize-btn');
+            const origHTML = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Summarizing...`;
+            refreshIcons();
+
+            try {
+                const parts = [
+                    {
+                        text: `Condense and summarize the following AI image generation prompt into a punchy, high-impact, token-efficient prompt while keeping the "Subject:" and "Aspect Ratio:" header lines and all crucial visual/lighting details intact. Output ONLY the condensed prompt in English:\n\n${currentText}`
+                    }
+                ];
+                const summarized = await callGeminiAPI(parts);
+                terminal.value = summarized;
+                scheduleSaveWorkspaceState();
+                showToast('Prompt berhasil diringkas!', 'success');
+            } catch (err) {
+                showToast(`Summarize gagal: ${err.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHTML;
+                refreshIcons();
+            }
+        }
+
+        // Copy Output Terminal
+        function copyOutput() {
+            const currentText = document.getElementById('output-terminal').value.trim();
+            if (!currentText) {
+                showToast('Output Terminal masih kosong!', 'warning');
+                return;
+            }
+            copyTextToClipboard(currentText, 'Tersalin!');
+        }
+
+        // Refine Parameters
+        async function refinePrompt() {
+            const terminal = document.getElementById('output-terminal');
+            const refineInput = document.getElementById('refine-input');
+            const currentText = terminal.value.trim();
+            const instruction = refineInput.value.trim();
+
+            if (!currentText) {
+                showToast('Compile atau isi Output Terminal terlebih dahulu!', 'warning');
+                return;
+            }
+            if (!instruction) {
+                showToast('Masukkan instruksi perubahan pada kolom Refine!', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('refine-btn');
+            const origHTML = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>`;
+            refreshIcons();
+
+            try {
+                const parts = [
+                    {
+                        text: `Modify the following AI image generation prompt according to this refinement instruction: "${instruction}".
+Keep the existing structure ("Subject:", "Aspect Ratio:", and descriptive paragraphs) and preserve all unmentioned details. Output ONLY the updated prompt in English:\n\n${currentText}`
+                    }
+                ];
+                const refined = await callGeminiAPI(parts);
+                terminal.value = refined;
+                refineInput.value = '';
+                scheduleSaveWorkspaceState();
+                showToast('Parameter prompt berhasil diperbarui!', 'success');
+            } catch (err) {
+                showToast(`Refine gagal: ${err.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHTML;
+                refreshIcons();
+            }
+        }
+
+        // Library Save & Load
+        function saveToLibrary() {
+            const content = document.getElementById('output-terminal').value.trim();
+            if (!content) {
+                showToast('Terminal kosong, tidak ada yang disimpan', 'warning');
+                return;
+            }
+
+            const newItem = {
+                id: Date.now(),
+                timestamp: new Date().toLocaleString('id-ID', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' }),
+                mode: state.engineMode,
+                ratio: state.aspectRatio,
+                prompt: content
+            };
+
+            state.library.unshift(newItem);
+            safeSaveLibrary(state.library);
+            updateLibraryCount();
+            showToast('Tersimpan ke Library!', 'success');
+        }
+
+        function updateLibraryCount() {
+            document.getElementById('library-count').textContent = state.library.length;
+        }
+
+        function toggleLibraryModal() {
+            const modal = document.getElementById('library-modal');
+            modal.classList.toggle('hidden');
+            if (!modal.classList.contains('hidden')) {
+                renderLibrary();
+            }
+        }
+
+        function renderLibrary() {
+            const list = document.getElementById('library-list');
+            if (state.library.length === 0) {
+                list.innerHTML = `
+                    <div class="text-center py-10 space-y-2">
+                        <p class="text-sm text-zinc-400">Belum ada prompt tersimpan.</p>
+                        <p class="text-xs text-zinc-600">Klik tombol SAVE pada Output Terminal untuk menyimpan.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            list.innerHTML = state.library.map(item => `
+                <div class="p-3.5 rounded-xl bg-zinc-950 border border-borderDark space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-bold">${escapeHTML(item.mode)}</span>
+                            <span class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] font-mono">${escapeHTML(item.ratio)}</span>
+                        </div>
+                        <span class="text-[11px] text-zinc-500">${escapeHTML(item.timestamp)}</span>
+                    </div>
+                    <p class="text-xs text-zinc-300 font-mono line-clamp-3">${escapeHTML(item.prompt)}</p>
+                    <div class="flex items-center justify-end gap-2 pt-1">
+                        <button type="button" onclick="deleteLibraryItem(${Number(item.id)})" class="px-2.5 py-1 rounded-lg text-[11px] text-rose-400 hover:bg-rose-950/50 transition-colors">Hapus</button>
+                        <button type="button" onclick="loadLibraryItem(${Number(item.id)})" class="px-3 py-1 rounded-lg bg-indigoGlow hover:bg-indigoHover text-white text-[11px] font-semibold transition-colors">Load ke Terminal</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function loadLibraryItem(id) {
+            const item = state.library.find(i => i.id === id);
+            if (item) {
+                document.getElementById('output-terminal').value = item.prompt;
+                scheduleSaveWorkspaceState();
+                toggleLibraryModal();
+                showToast('Prompt dimuat ke Output Terminal!', 'success');
+            }
+        }
+
+        function deleteLibraryItem(id) {
+            state.library = state.library.filter(i => i.id !== id);
+            safeSaveLibrary(state.library);
+            updateLibraryCount();
+            renderLibrary();
+            showToast('Item dihapus dari Library', 'info');
+        }
+    </script>
+</body>
+</html>
