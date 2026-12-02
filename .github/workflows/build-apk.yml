@@ -1,0 +1,59 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rapikan struktur folder
+        run: |
+          mkdir -p src scripts assets
+          [ -f index.html ] && mv index.html src/index.html || true
+          [ -f input.css ] && mv input.css src/input.css || true
+          [ -f build-web.js ] && mv build-web.js scripts/build-web.js || true
+          for f in icon-only.png icon-foreground.png icon-background.png; do
+            [ -f "$f" ] && mv "$f" assets/ || true
+          done
+          ls -R src scripts assets
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build web assets
+        run: npm run build:web
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Generate launcher icons
+        continue-on-error: true
+        run: |
+          npm i -D @capacitor/assets
+          npx capacitor-assets generate --android
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prompt-generator-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
